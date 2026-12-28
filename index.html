@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>AR 測試頁</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <!-- 版本固定，避免施測期間自動更新 -->
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.183.2/build/three.module.min.js"}}</script>
 </head>
@@ -20,6 +20,8 @@
 
 <!-- 疊在 AR 畫面上的介面；要直接放在 body 底下，App Clip 才能正確疊上 -->
 <div id="overlay" hidden>
+  <div id="draw" hidden><svg aria-hidden="true"><polyline id="trail"/></svg></div>
+  <div id="cross" hidden></div>
   <div id="top">
     <div id="status" role="status"></div>
     <button id="exitBtn" aria-label="離開 AR">✕</button>
@@ -32,14 +34,21 @@
       <div id="replies"></div>
     </section>
     <button id="placeBtn" class="primary" disabled>放在這裡</button>
-    <nav id="tools" hidden>
+    <nav id="tools" class="tools" hidden>
       <button id="moveBtn">重新擺放</button>
       <button id="turnBtn">旋轉</button>
       <button id="chatBtn">對話</button>
+      <button id="eraseBtn">擦掉</button>
       <button id="a4Btn">A4 對照</button>
+    </nav>
+    <nav id="erase" class="tools" hidden>
+      <button id="undoBtn">復原</button>
+      <button id="lowBtn">低一點</button>
+      <button id="highBtn">高一點</button>
+      <button id="doneBtn" class="primary">完成</button>
     </nav>
   </div>
 </div>
-<script type="module" src="app.js?v=3"></script>
+<script type="module" src="app.js?v=4"></script>
 </body>
 </html>
