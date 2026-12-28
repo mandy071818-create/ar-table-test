@@ -56,7 +56,7 @@ export class Room {
     let g
     if (it.kind === 'mesh') {
       g = new THREE.BufferGeometry()
-      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(o.vertices), 3)); g.setIndex(Array.from(o.indices))
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(o.vertices), 3)); g.setIndex(new THREE.BufferAttribute(new Uint32Array(o.indices), 1))
     } else {
       const e = it.m.elements, rise = this.floorY === null ? 0 : e[13] - this.floorY
       if (e[5] < 0.9 || rise < 0.1 || rise > 1.3 || o.polygon.length < 3) return   // 只處理床、桌子、櫃子這種高起的水平面

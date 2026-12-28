@@ -11,10 +11,11 @@ button:disabled{opacity:.55}
 #start h1{margin:0;font-size:26px}#start p{margin:0}
 #startMsg{min-height:48px;color:#9a3412}
 #overlay{position:fixed;inset:0;z-index:5}
-#top{position:absolute;top:calc(env(safe-area-inset-top) + 10px);left:12px;right:12px;display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
+#top{position:absolute;top:calc(env(safe-area-inset-top) + 10px);left:12px;right:12px;display:flex;padding-right:56px}
 #status{background:#fff;border-radius:10px;padding:10px 12px;font-weight:600}
-#exitBtn{flex:none;width:44px;padding:0}
-#diag{position:absolute;top:calc(env(safe-area-inset-top) + 64px);left:12px;background:rgba(0,0,0,.62);color:#fff;border-radius:8px;padding:4px 8px;font-size:12px;font-variant-numeric:tabular-nums}
+/* 右上角是 App Clip 自己的「…」按鈕，關閉鈕放在它下面 */
+#exitBtn{position:absolute;right:0;top:58px;width:44px;padding:0}
+#diag{position:absolute;top:calc(env(safe-area-inset-top) + 64px);left:12px;max-width:calc(100% - 80px);background:rgba(0,0,0,.62);color:#fff;border-radius:8px;padding:4px 8px;font-size:12px;font-variant-numeric:tabular-nums}
 #diag:empty{display:none}
 #bottom{position:absolute;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom) + 10px);display:flex;flex-direction:column;gap:8px}
 #placeBtn{min-height:52px}

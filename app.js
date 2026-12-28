@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import {TABLE, makeTable, makeA4} from './furniture.js?v=2'
-import {Room} from './room.js?v=2'
+import {TABLE, makeTable, makeA4} from './furniture.js?v=3'
+import {Room} from './room.js?v=3'
 
 // ---------- 可調整的設定 ----------
 const params = new URLSearchParams(location.search)
@@ -169,7 +169,7 @@ const stats = (now) => {
   if (now - fpsT < 1000) return
   const fps = Math.round(frames * 1000 / (now - fpsT)); frames = 0; fpsT = now
   const s = Math.floor((performance.now() - runT) / 1000), h = target().visible ? eye.y - target().position.y : null
-  $('diag').textContent = `第 2 版｜${fps} FPS｜離地 ${h === null ? '—' : Math.round(h * 100) + ' 公分'}｜${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}｜遮擋 ${room.seen.meshes ? '網格 ' + room.seen.meshes : room.seen.planes === null ? '無' : '平面 ' + room.seen.planes}`
+  $('diag').textContent = `第 3 版｜${fps} FPS｜離地 ${h === null ? '—' : Math.round(h * 100) + ' 公分'}｜${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}｜遮擋 ${room.seen.meshes ? '網格 ' + room.seen.meshes : room.seen.planes === null ? '無' : '平面 ' + room.seen.planes}`
   if (now - lastLog > 10000) { lastLog = now; log('perf', {fps, ...room.seen, camHeight: h === null ? null : +h.toFixed(3), placing}) }
 }
 
