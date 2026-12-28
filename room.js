@@ -2,7 +2,7 @@ import * as THREE from 'three'
 
 // 房間裡的家具：用手機偵測到的平面（或 LiDAR 網格）做成看不見的遮擋物，
 // 擋住後面的桌子，也用來判斷桌子會不會撞到床或櫃子
-const inside = (poly, x, z) => {
+export const inside = (poly, x, z) => {
   let c = false
   for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
     const a = poly[i], b = poly[j]
@@ -24,7 +24,7 @@ const prism = (poly, down) => {
 }
 
 // 外圍輪廓：手指圈得歪歪的、有重疊也沒關係
-const hull = (pts) => {
+export const hull = (pts) => {
   const p = [...pts].sort((a, b) => a.x - b.x || a.z - b.z), half = (list) => {
     const h = []
     for (const q of list) {
@@ -39,7 +39,7 @@ const hull = (pts) => {
   }
   return [...half(p), ...half([...p].reverse())]
 }
-const area = (p) => Math.abs(p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a.x * b.z - b.x * a.z }, 0)) / 2
+export const area = (p) => Math.abs(p.reduce((s, a, i) => { const b = p[(i + 1) % p.length]; return s + a.x * b.z - b.x * a.z }, 0)) / 2
 
 export class Room {
   constructor(scene) {
