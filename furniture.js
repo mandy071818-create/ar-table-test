@@ -18,7 +18,7 @@ const woodTexture = () => {
   return t
 }
 
-export const makeTable = () => {
+export const makeTable = (mask) => {
   const g = new THREE.Group(), T = 0.03
   const top = new THREE.Mesh(new THREE.BoxGeometry(TABLE.w, T, TABLE.d),
     new THREE.MeshStandardMaterial({map: woodTexture(), roughness: 0.7}))
@@ -30,7 +30,7 @@ export const makeTable = () => {
     leg.position.set(x * (TABLE.w / 2 - 0.06), (TABLE.h - T) / 2, z * (TABLE.d / 2 - 0.06))
     g.add(leg)
   }
-  g.add(top); g.traverse((o) => { o.castShadow = o.receiveShadow = true })
+  g.add(top); g.traverse((o) => { o.castShadow = o.receiveShadow = true }); for (const m of [top.material, legMat]) mask.apply(m)
   return g
 }
 
