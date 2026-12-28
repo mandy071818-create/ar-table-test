@@ -6,14 +6,14 @@
 <meta name="robots" content="noindex,nofollow">
 <title>AR 測試頁</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 <!-- 版本固定，避免施測期間自動更新 -->
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.183.2/build/three.module.min.js"}}</script>
 </head>
 <body>
 <main id="start">
   <h1>在你的空間看這張桌子</h1>
-  <p>請站在光線充足的地方，並先清出一塊地板。</p>
+  <p>請站在光線充足的地方，旁邊留一塊空的地板。</p>
   <button id="startBtn" class="primary" disabled>載入中…</button>
   <p id="startMsg" role="status"></p>
 </main>
@@ -40,6 +40,6 @@
     </nav>
   </div>
 </div>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=2"></script>
 </body>
 </html>
