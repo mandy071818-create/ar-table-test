@@ -1,10 +1,13 @@
 import * as THREE from 'three'
-import {TABLE, makeTable, makeA4} from './furniture.js?v=5'
-import {Room} from './room.js?v=5'
-import {Sensor} from './sense.js?v=5'
+import {TABLE, makeTable, makeA4} from './furniture.js?v=6'
+import {Room} from './room.js?v=6'
+import {Sensor} from './sense.js?v=6'
+import {Handles} from './handles.js?v=6'
 
 // ---------- 可調整的設定 ----------
+const VERSION = 6
 const params = new URLSearchParams(location.search)
+const DEBUG = params.has('debug')                     // 研究者模式：數據列、看感測、A4 對照
 const CHAT_DELAY = Number(params.get('delay') ?? 8)   // 放好桌子後幾秒，對話自動出現
 const SCRIPT = {                                      // 測試用的替代腳本，不是正式內容
   open: '這張桌子寬 120 公分、深 60 公分、高 74 公分，桌面為橡木貼皮。',
@@ -51,11 +54,12 @@ shade.receiveShadow = true
 furniture.add(table, shade, sun, sun.target); furniture.visible = false
 const a4 = makeA4(); a4.visible = false
 scene.add(furniture, a4)
-const room = new Room(scene), sensor = new Sensor(scene, room.mat, room.tint)
+const room = new Room(scene), sensor = new Sensor(scene, room.mat, room.tint), handles = new Handles(furniture)
 
 const setGhost = (on) => table.traverse((o) => {   // 還沒放下時半透明
   if (o.material) { o.material.transparent = on; o.material.opacity = on ? 0.6 : 1; o.material.needsUpdate = true }
 })
+const setBad = (on) => table.traverse((o) => { o.material?.emissive.setHex(on ? 0x8a1500 : 0) })   // 這裡放不下時變紅
 
 // ---------- 狀態 ----------
 let xr = null, hitSource = null, viewerSpace = null
@@ -64,24 +68,29 @@ let placing = true            // 物件跟著畫面中央移動，按「放在�
 let probes = [], goodRays = 0, floorAt = 0        // 往不同方向的探測線
 let floorY = null, lowSince = 0, scan = null    // 地板高度；第一步先對著腳邊的地板找出來
 let erasing = false, eraseAt = 0, raised = null, stroke = null, addedAt = -1e9   // 「擦掉」模式：圈出會擋住桌子的家具
-let hasHit = false, block = '', validAt = 0, tracked = true, chatShown = false, placedAt = 0, runT = 0
+let hasHit = false, block = '', tracked = true, chatShown = false, placedAt = 0, runT = 0
 const target = () => (mode === 'a4' ? a4 : furniture)
+let drag = null, shownAt = -1e9, adjusted = false      // 手指正在拖什麼、操作標示何時出現、有沒有自己調過
+let note = '', noteTill = 0, oddAt = 0, outAt = 0
+const hint = (text, ms = 2500) => { note = text; noteTill = performance.now() + ms; setStatus() }   // 暫時的提示
 
 const setStatus = () => {
   if (erasing) return setEraseStatus()
   $('status').textContent = !tracked ? '追蹤不穩，請放慢移動'
+    : performance.now() < noteTill ? note
     : floorY === null ? (block === 'high' ? '這裡太高了，請對著腳邊的地板' : '先對著腳邊的地板，慢慢移動手機')
     : placing && block === 'high' ? '這裡有床或家具，請移到空的地板'
-    : placing && block === 'hit' ? '桌子會碰到旁邊的家具，請移開一點'
+    : placing && block === 'hit' ? '這裡放不下，請往空的地方移一點'
     : placing && performance.now() - floorAt < 5000 ? '慢慢掃過四周，讓手機認識家具'
-    : placing && !hasHit ? '慢慢移動手機，對著空的地板'
-    : placing ? (mode === 'a4' ? '把橘框移到想放的位置' : '把桌子移到想放的位置')
-    : mode === 'a4' ? '把真的 A4 紙放進橘框裡比對' : '可以繞著桌子走走看'
+    : placing ? (mode === 'a4' ? '把橘框移到想放的位置' : '手機對著想放的地方，也可以用手指拖桌子')
+    : mode === 'a4' ? '把真的 A4 紙放進橘框裡比對'
+    : !adjusted ? '拖桌子可以移動，拖地上的圓圈可以旋轉' : '可以繞著桌子走走看，點桌子能再調整'
   $('placeBtn').hidden = !placing; $('placeBtn').disabled = !hasHit
   $('tools').hidden = placing; $('erase').hidden = $('draw').hidden = $('cross').hidden = true
   $('a4Btn').classList.toggle('on', mode === 'a4')
   $('a4Btn').textContent = mode === 'a4' ? '回到桌子' : 'A4 對照'
-  $('chatBtn').hidden = $('eraseBtn').hidden = mode === 'a4'
+  $('a4Btn').hidden = !DEBUG; $('eraseBtn').hidden = !DEBUG || mode === 'a4'
+  $('chatBtn').hidden = mode === 'a4' || !chatShown || !$('chat').hidden      // 對話由系統先主動出現，關掉後才能再打開
 }
 
 // ---------- 對話 ----------
@@ -91,8 +100,8 @@ const say = (text, me) => {
 }
 const openChat = (by) => {
   $('chat').hidden = false; log('chat_open', {by})
-  if (chatShown) return
-  chatShown = true; say(SCRIPT.open)
+  if (chatShown) return setStatus()
+  chatShown = true; setStatus(); say(SCRIPT.open)
   for (const [q, a] of Object.entries(SCRIPT.replies)) {
     const b = document.createElement('button'); b.textContent = q
     b.onclick = () => { b.remove(); say(q, true); log('chat_reply', {q}); setTimeout(() => say(a), 700) }
@@ -100,19 +109,133 @@ const openChat = (by) => {
   }
 }
 $('chatBtn').onclick = () => { if ($('chat').hidden) openChat('user'); else $('chat').hidden = true }
-$('chatClose').onclick = () => { $('chat').hidden = true }
+$('chatClose').onclick = () => { $('chat').hidden = true; setStatus() }
 
 // ---------- 擺放 ----------
-const startPlacing = () => { placing = true; hasHit = false; block = ''; target().visible = false; $('chat').hidden = true; if (mode === 'table') setGhost(true); setStatus() }
-$('placeBtn').onclick = () => {
-  if (!hasHit) return
-  placing = false; if (mode === 'table') { setGhost(false); placedAt ||= Date.now() }
+const startPlacing = () => {
+  placing = true; hasHit = false; block = ''; drag = null; handles.light(null); $('chat').hidden = true
+  target().visible = false; if (mode === 'table') { setGhost(true); setBad(false) }; setStatus()
+}
+const place = (by) => {
+  placing = false; shownAt = performance.now(); if (mode === 'table') { setGhost(false); setBad(false); placedAt ||= Date.now() }
   const p = target().position
-  log('place', {what: mode, x: +p.x.toFixed(3), y: +p.y.toFixed(3), z: +p.z.toFixed(3), camHeight: +(eye.y - p.y).toFixed(3)})
+  log('place', {what: mode, by, x: +p.x.toFixed(3), y: +p.y.toFixed(3), z: +p.z.toFixed(3), camHeight: +(eye.y - p.y).toFixed(3)})
   setStatus()
 }
-$('moveBtn').onclick = () => { log('move', {what: mode}); startPlacing() }
-$('turnBtn').onclick = () => { target().rotation.y += Math.PI / 12 }     // 每次 15 度
+$('placeBtn').onclick = () => { if (hasHit) place('button') }
+$('bringBtn').onclick = () => { log('bring'); startPlacing() }      // 走遠了，把桌子叫到眼前
+
+// 桌子放在 (x, z)、角度 r 會不會碰到家具；四邊各留 4 公分的感測誤差
+const goal = new THREE.Vector3(), goalA4 = new THREE.Vector3(); let slack = 4, stray = false
+const hits = (x, z, r) => sensor.overlap({x, z}, r, TABLE.w - 0.08, TABLE.d - 0.08)
+const free = (x, z, r) => hits(x, z, r) <= slack && !room.collides({x, z}, r, TABLE.w - 0.08, TABLE.d - 0.08)
+// 找最近放得下的位置（60 公分內），靠牆時會自動貼齊牆邊
+const fit = (x, z, r) => {
+  if (free(x, z, r)) return {x, z}
+  for (let d = 0.05; d < 0.61; d += 0.05) for (let a = 0; a < 16; a++) {
+    const ux = Math.cos(a * Math.PI / 8), uz = Math.sin(a * Math.PI / 8)
+    if (!free(x + ux * d, z + uz * d, r)) continue
+    let lo = d - 0.05, hi = d
+    for (let i = 0; i < 3; i++) { const m = (lo + hi) / 2; if (free(x + ux * m, z + uz * m, r)) hi = m; else lo = m }
+    return {x: x + ux * hi, z: z + uz * hi}
+  }
+  return null
+}
+// 從現在的位置一小步一小步移到 (x, z)：碰到家具就沿著邊緣滑，不會穿牆。回傳還差多遠
+const travel = (x, z, r, slide = true) => {
+  for (let i = 0; i < 160; i++) {
+    const dx = x - goal.x, dz = z - goal.z, L = Math.hypot(dx, dz); if (L < 0.003) return 0
+    const a = Math.atan2(dz, dx); let ok = false
+    for (const t of slide ? [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2] : [0]) {
+      const st = Math.min(0.04, L) * Math.cos(t), nx = goal.x + Math.cos(a + t) * st, nz = goal.z + Math.sin(a + t) * st
+      if (free(nx, nz, r)) { goal.x = nx; goal.z = nz; ok = true; break }
+    }
+    if (!ok) break
+  }
+  return Math.hypot(x - goal.x, z - goal.z)
+}
+
+// ---------- 用手指移動和旋轉桌子 ----------
+const project = (p) => {                       // 空間中的點 → 螢幕座標
+  const xc = renderer.xr.getCamera(), c = xc.cameras?.[0] || xc
+  v3.copy(p).applyMatrix4(inv.copy(c.matrixWorld).invert()); if (v3.z > -0.05) return null
+  v3.applyMatrix4(c.projectionMatrix); return [(v3.x + 1) / 2 * innerWidth, (1 - v3.y) / 2 * innerHeight]
+}
+const onPlane = (cx, cy, y) => {               // 手指指到高度 y 的哪一點
+  const {o, d} = rayAt(cx, cy), t = (y - o.y) / d.y; if (!(t > 0.05) || !isFinite(t)) return null
+  const L = Math.hypot(d.x, d.z) * t, k = L > 5 ? 5 / L : 1
+  return {x: o.x + d.x * t * k, z: o.z + d.z * t * k}
+}
+const ray = new THREE.Ray(), box = new THREE.Box3()
+const touchTable = (cx, cy, pad, low = 0) => { // 手指有沒有按在桌子上（從高度 low 到桌面），回傳按到的點
+  const {o, d} = rayAt(cx, cy); furniture.updateMatrixWorld()
+  ray.set(o, d).applyMatrix4(m4.copy(furniture.matrixWorld).invert())
+  box.min.set(-TABLE.w / 2 - pad, low, -TABLE.d / 2 - pad); box.max.set(TABLE.w / 2 + pad, TABLE.h + pad, TABLE.d / 2 + pad)
+  const p = ray.intersectBox(box, new THREE.Vector3()); return p && p.applyMatrix4(furniture.matrixWorld)
+}
+const touch = $('touch')
+touch.addEventListener('pointerdown', (e) => {
+  if (drag || erasing || mode !== 'table' || floorY === null || !furniture.visible) return
+  const cx = e.clientX, cy = e.clientY, now = performance.now()
+  let p = touchTable(cx, cy, 0, TABLE.h - 0.05), g = p ? null : handles.pick(project, cx, cy)
+  if (!p && !g) p = touchTable(cx, cy, 0.08)
+  if (!p && !g) { if (!placing) shownAt = -1e9; return }
+  try { touch.setPointerCapture(e.pointerId) } catch { /* 模擬的觸控不能鎖定 */ }
+  if (placing) place('touch')
+  const o = furniture, y = p ? p.y : o.position.y, at = p || onPlane(cx, cy, y); if (!at) return
+  goal.copy(o.position); slack = Math.max(4, hits(goal.x, goal.z, o.rotation.y))   // 本來就卡住的話，先讓它能移出來
+  drag = {id: e.pointerId, kind: g?.kind || 'body', move: g?.move, cx, cy, x0: cx, y0: cy, y, moved: false, at,
+    from: goal.clone(), rot: o.rotation.y, off: {x: goal.x - at.x, z: goal.z - at.z}, a0: Math.atan2(at.x - goal.x, at.z - goal.z)}
+  if (g?.kind === 'axis') { const c = Math.cos(drag.rot), n = Math.sin(drag.rot), {dx, dz} = g.move; drag.ax = dx * c + dz * n; drag.az = -dx * n + dz * c }
+  shownAt = now; handles.light(g)
+})
+touch.addEventListener('pointermove', (e) => {
+  if (drag?.id !== e.pointerId) return
+  drag.cx = e.clientX; drag.cy = e.clientY
+  if (Math.hypot(drag.cx - drag.x0, drag.cy - drag.y0) > 8) drag.moved = true
+})
+const dragTable = (now) => {                   // 每格更新一次：手指按著走動時，桌子也會跟著
+  shownAt = now
+  const p = drag.moved && onPlane(drag.cx, drag.cy, drag.y); if (!p) return
+  const r = furniture.rotation.y; let left = 0
+  if (drag.kind === 'body') left = travel(p.x + drag.off.x, p.z + drag.off.z, r)
+  else if (drag.kind === 'axis') {
+    const k = (p.x - drag.at.x) * drag.ax + (p.z - drag.at.z) * drag.az
+    left = travel(drag.from.x + drag.ax * k, drag.from.z + drag.az * k, r, false)
+  } else if (Math.hypot(p.x - drag.from.x, p.z - drag.from.z) > 0.15) {
+    const want = drag.rot + Math.atan2(p.x - drag.from.x, p.z - drag.from.z) - drag.a0, f = fit(drag.from.x, drag.from.z, want)
+    if (f) { furniture.rotation.y = want; goal.x = f.x; goal.z = f.z } else left = 1
+  }
+  if (left > 0.12 && now > noteTill) hint(drag.kind === 'turn' ? '這裡太窄，轉不過去' : '旁邊有家具，桌子過不去', 1200)
+}
+const drop = (e) => {
+  if (drag?.id !== e.pointerId) return
+  const d = drag; drag = null; handles.light(null); shownAt = performance.now()
+  if (!d.moved && d.kind === 'axis' && e.type === 'pointerup') travel(goal.x + d.ax * 0.05, goal.z + d.az * 0.05, d.rot, false)   // 點一下移 5 公分
+  slack = 4; const r = furniture.rotation.y, f = fit(goal.x, goal.z, r); if (f) { goal.x = f.x; goal.z = f.z } else hint('桌子碰到旁邊的家具了，請再移開一點')
+  if (d.moved || d.kind === 'axis') adjusted = true
+  log('adjust', {kind: d.kind, moved: d.moved, x: +goal.x.toFixed(3), z: +goal.z.toFixed(3), deg: Math.round(r * 180 / Math.PI)}); setStatus()
+}
+for (const t of ['pointerup', 'pointercancel']) touch.addEventListener(t, drop)
+
+// 桌子不在畫面裡時，告訴使用者它在哪裡，也可以叫它過來
+const corner = new THREE.Vector3(), fwd = new THREE.Vector3()
+const locate = (now) => {
+  let out = !placing && !drag && !erasing && mode === 'table' && furniture.visible
+  if (out && eye.distanceTo(furniture.position) < 5) for (let i = 0; i < 18 && out; i++) {
+    const s = project(corner.set((i % 3 - 1) * TABLE.w / 2, i < 9 ? 0 : TABLE.h, (Math.floor(i / 3) % 3 - 1) * TABLE.d / 2).applyMatrix4(furniture.matrixWorld))
+    if (s && s[0] > 0 && s[0] < innerWidth && s[1] > 0 && s[1] < innerHeight) out = false
+  }
+  if (!out) outAt = 0; else outAt ||= now
+  const on = out && now - outAt > 800
+  $('find').hidden = $('bringBtn').hidden = !on; if (!on) return
+  const xc = renderer.xr.getCamera(), c = xc.cameras?.[0] || xc, p = furniture.position
+  fwd.set(0, 0, -1).transformDirection(c.matrixWorld); if (Math.hypot(fwd.x, fwd.z) < 0.3) fwd.set(0, 1, 0).transformDirection(c.matrixWorld)
+  const dx = p.x - eye.x, dz = p.z - eye.z, a = Math.atan2(fwd.x * dz - fwd.z * dx, fwd.x * dx + fwd.z * dz) * 180 / Math.PI   // 右邊是正的
+  const tall = eye.y - p.y, side = Math.abs(a) < 45 ? '前面' : Math.abs(a) > 135 ? '後面' : a > 0 ? '右邊' : '左邊'
+  $('findArrow').style.transform = `rotate(${Math.round(a)}deg)`
+  $('findText').textContent = tall < 0.05 || tall > 2.4 ? '桌子留在另一層樓' : `桌子在${side}，約 ${Math.hypot(dx, dz).toFixed(1)} 公尺`
+}
 $('a4Btn').onclick = () => {
   mode = mode === 'a4' ? 'table' : 'a4'; log('mode', {mode})
   $('chat').hidden = true; furniture.visible = mode === 'table'; a4.visible = false
@@ -183,10 +306,15 @@ const onFrame = (now, frame) => {
     const space = renderer.xr.getReferenceSpace(), pose = space && frame.getViewerPose(space)
     const ok = !!pose
     if (ok !== tracked) { tracked = ok; log('tracking', {ok}); setStatus() }
-    if (pose) { const e = pose.transform.position; eye.set(e.x, e.y, e.z) }
+    if (pose) { const e = pose.transform.position; eye.set(e.x, e.y, e.z); look.set(0, 0, -1).transformDirection(m4.fromArray(pose.transform.matrix)) }
     if (pose) room.update(frame, space, floorY)
     if (hitSource && pose) { aim(frame, space, now); if (floorY !== null) sense(frame, space, pose, now) }
-    if (placedAt && !chatShown && !placing && !erasing && mode === 'table' && Date.now() - placedAt > CHAT_DELAY * 1000) openChat('auto')
+    if (drag) dragTable(now)
+    if (!placing && furniture.visible) furniture.position.lerp(goal, 0.45)
+    furniture.updateMatrixWorld(); room.keepOut(furniture, TABLE.w + 0.04, TABLE.d + 0.04)
+    handles.group.visible = mode === 'table' && !erasing && (placing ? hasHit : !!drag || now - shownAt < 6000)
+    locate(now)
+    if (placedAt && !chatShown && !drag && !placing && !erasing && mode === 'table' && Date.now() - placedAt > CHAT_DELAY * 1000) openChat('auto')
     stats(now)
   }
   renderer.render(scene, camera)
@@ -216,12 +344,15 @@ const makeProbes = async () => {
 }
 
 // 畫面中央對到的平面：先找地板，之後只准放在地板上
+const aimed = new THREE.Vector3(), look = new THREE.Vector3()
 const aim = (frame, space, now) => {
-  let y = null, was = block + hasHit + (floorY === null)
+  let y = null, reach = 3, first = true, was = block + hasHit + (floorY === null)
   for (const h of frame.getHitTestResults(hitSource)) {
     const p = h.getPose(space); if (!p) continue
-    m4.fromArray(p.transform.matrix); up.setFromMatrixColumn(m4, 1); if (up.y < 0.9) continue   // 牆面、天花板
-    pos.setFromMatrixPosition(m4); if (pos.distanceTo(eye) > 6) continue
+    m4.fromArray(p.transform.matrix); up.setFromMatrixColumn(m4, 1); pos.setFromMatrixPosition(m4)
+    if (first) { first = false; if (up.y < 0.9) reach = Math.hypot(pos.x - eye.x, pos.z - eye.z) - 0.35 }   // 前面是牆，桌子不要放到牆後面
+    if (up.y < 0.9) continue                   // 牆面、天花板
+    if (pos.distanceTo(eye) > 6) continue
     y = pos.y; break
   }
   if (erasing) {
@@ -238,30 +369,48 @@ const aim = (frame, space, now) => {
   } else if (!(y !== null && y < floorY - 0.08 && eye.y - y < 2.3)) lowSince = 0
   else if (!lowSince) lowSince = now
   else if (now - lowSince > 500) {             // 持續看到更低的面，表示剛才把床或桌子認成地板
+    const before = floorY, p = furniture.position
     lowSince = 0; log('floor_lower', {by: +(floorY - y).toFixed(3)}); floorY = y; sensor.reset()
-    if (!placing) { startPlacing(); was = null }   // 強制更新按鈕狀態
+    // 看到的地板就在桌子旁邊，桌子才跟著降下去；走到別的樓層時桌子留在原位
+    if (!placing && Math.abs(p.y - before) < 0.02 && Math.hypot(pos.x - p.x, pos.z - p.z) < 1.5) goal.y = y
+  }
+  // 手機的高度和記得的地板對不起來（例如走到另一層樓）：重新認地板
+  const tall = floorY === null ? 1 : eye.y - floorY
+  if (tall > 0.05 && tall < 2.4) oddAt = 0
+  else if (!oddAt) oddAt = now
+  else if (now - oddAt > 1000) {
+    const back = eye.y - furniture.position.y; oddAt = 0; log('floor_odd', {tall: +tall.toFixed(2), placing})
+    if (placing) { floorY = scan = null; room.reset(); sensor.reset(); target().visible = hasHit = false; block = '' }
+    else if (back > 0.05 && back < 2.4) { floorY = furniture.position.y; sensor.reset() }     // 走回原本的樓層
   }
   if (floorY !== null && placing) {
-    const o = target()
-    if (y !== null && y > floorY + 0.1) block = 'high'
-    else if (y !== null) {
-      pos.y = floorY
-      if (!o.visible) { o.visible = true; o.rotation.y = Math.atan2(eye.x - pos.x, eye.z - pos.z); o.position.copy(pos) }
-      else o.position.lerp(pos, 0.35)
-      validAt = now
-      block = mode === 'table' && (room.collides(o.position, o.rotation.y, TABLE.w, TABLE.d) || sensor.overlap(o.position, o.rotation.y, TABLE.w, TABLE.d) > 4) ? 'hit' : ''
+    const table = mode === 'table', o = target(), g = table ? goal : goalA4
+    if (y !== null) aimed.set(pos.x, floorY, pos.z)
+    else {                                     // 暫時看不到地板：用已知的地板高度，桌子留在眼前不消失
+      const t = look.y < -0.1 ? (floorY - eye.y) / look.y : 1e3, L = Math.hypot(look.x, look.z) || 1e-6
+      const far = Math.max(0.8, Math.min(reach, 3, t * L > 3 ? 2 : t * L))
+      aimed.set(eye.x + look.x / L * far, floorY, eye.z + look.z / L * far)
     }
-    hasHit = !block && o.visible && now - validAt < 600
+    if (!o.visible) { o.visible = true; o.rotation.y = Math.atan2(eye.x - aimed.x, eye.z - aimed.z); o.position.copy(aimed); g.copy(aimed) }
+    if (y !== null && y > floorY + 0.1) {      // 對到床上：桌子先停在旁邊，離太遠才跟過來（紅色，不能放）
+      block = 'high'; if (stray || g.distanceTo(aimed) > 1) { stray = true; g.copy(aimed) }
+    } else {
+      stray = false
+      const f = table ? fit(aimed.x, aimed.z, o.rotation.y) : aimed
+      block = f ? '' : 'hit'; g.set((f || aimed).x, floorY, (f || aimed).z)
+    }
+    if (table) setBad(!!block)
+    o.position.lerp(g, 0.35); hasHit = !block
   }
   if (was !== block + hasHit + (floorY === null)) { if (block) log('block', {block}); setStatus() }
 }
 const stats = (now) => {
   frames++
   if (now - fpsT < 1000) return
-  if (erasing) setStatus()
+  setStatus()
   const fps = Math.round(frames * 1000 / (now - fpsT)); frames = 0; fpsT = now
   const s = Math.floor((performance.now() - runT) / 1000), h = target().visible ? eye.y - target().position.y : null
-  $('diag').textContent = `第 5 版｜${fps} FPS｜離地 ${h === null ? '—' : Math.round(h * 100) + ' 公分'}｜${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}｜探測 ${1 + Math.round(goodRays)} 線 ${sensor.mesh.count} 格`
+  if (DEBUG) $('diag').textContent = `第 ${VERSION} 版｜${fps} FPS｜離地 ${h === null ? '—' : Math.round(h * 100) + ' 公分'}｜${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}｜探測 ${1 + Math.round(goodRays)} 線 ${sensor.mesh.count} 格`
   if (now - lastLog > 10000) { lastLog = now; log('perf', {fps, ...room.seen, rays: 1 + Math.round(goodRays), cells: sensor.mesh.count, camHeight: h === null ? null : +h.toFixed(3), placing}) }
 }
 
@@ -277,13 +426,13 @@ const start = async () => {
     xr.addEventListener('end', onEnd)
     await renderer.xr.setSession(xr)
     renderer.xr.getReferenceSpace().addEventListener?.('reset', () => {   // 手機換了一套座標：原本的位置不能再用
-      log('reset'); mode = 'table'; a4.visible = false; erasing = false; floorY = scan = null; room.reset(); sensor.reset(); sensor.show(false); startPlacing(); $('status').textContent = '位置跑掉了，請重新擺放'
+      log('reset'); mode = 'table'; a4.visible = false; erasing = false; floorY = scan = null; room.reset(); sensor.reset(); sensor.show(false); startPlacing(); hint('位置跑掉了，請重新擺放', 4000)
     })
     viewerSpace = await xr.requestReferenceSpace('viewer')
     hitSource = await xr.requestHitTestSource({space: viewerSpace}); probes = []; goodRays = 0
     makeProbes().catch((e) => log('error', {msg: 'probes: ' + e.message}))
     document.documentElement.classList.add('xr'); $('start').hidden = true
-    runT = performance.now(); mode = 'table'; placedAt = 0; erasing = false; floorY = scan = null; room.reset(); sensor.reset(); sensor.show(false); startPlacing()
+    runT = performance.now(); mode = 'table'; placedAt = 0; adjusted = false; noteTill = oddAt = 0; slack = 4; erasing = false; floorY = scan = null; room.reset(); sensor.reset(); sensor.show(false); startPlacing()
     log('ar_started', {overlay: xr.domOverlayState?.type || null, blend: xr.environmentBlendMode || null})
   } catch (e) {
     log('error', {msg: 'start: ' + (e?.message || e)})
@@ -302,7 +451,8 @@ $('exitBtn').onclick = () => xr?.end()
 document.addEventListener('visibilitychange', () => log('visibility', {state: document.visibilityState}))
 addEventListener('resize', () => { if (!xr) { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight) } })
 renderer.setAnimationLoop(onFrame)
-if (params.has('debug')) window.dbg = {room, sensor, rayAt, renderer}
+if (DEBUG) window.dbg = {room, sensor, handles, furniture, goal, rayAt, project, renderer}
+$('ver').textContent = `測試版 第 ${VERSION} 版`
 
 const setup = async () => {
   const b = $('startBtn')

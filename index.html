@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>AR 測試頁</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 <!-- 版本固定，避免施測期間自動更新 -->
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.183.2/build/three.module.min.js"}}</script>
 </head>
@@ -16,10 +16,12 @@
   <p>請站在光線充足的地方，旁邊留一塊空的地板。</p>
   <button id="startBtn" class="primary" disabled>載入中…</button>
   <p id="startMsg" role="status"></p>
+  <p id="ver"></p>
 </main>
 
 <!-- 疊在 AR 畫面上的介面；要直接放在 body 底下，App Clip 才能正確疊上 -->
 <div id="overlay" hidden>
+  <div id="touch"></div>
   <div id="draw" hidden><svg aria-hidden="true"><polyline id="trail"/></svg></div>
   <div id="cross" hidden></div>
   <div id="top">
@@ -33,11 +35,12 @@
       <div id="msgs" aria-live="polite"></div>
       <div id="replies"></div>
     </section>
+    <div id="find" hidden><span id="findArrow" aria-hidden="true">↑</span><span id="findText"></span></div>
+    <button id="bringBtn" class="primary" hidden>把桌子搬來這裡</button>
     <button id="placeBtn" class="primary" disabled>放在這裡</button>
     <nav id="tools" class="tools" hidden>
-      <button id="moveBtn">重新擺放</button>
-      <button id="turnBtn">旋轉</button>
       <button id="chatBtn">對話</button>
+      <!-- 以下兩個只在研究者模式（網址加 ?debug=1）出現 -->
       <button id="eraseBtn">看感測</button>
       <button id="a4Btn">A4 對照</button>
     </nav>
@@ -49,6 +52,6 @@
     </nav>
   </div>
 </div>
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>

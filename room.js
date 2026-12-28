@@ -46,11 +46,26 @@ export class Room {
     this.group = new THREE.Group(); scene.add(this.group)
     this.cut = new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e3)     // 地板以下和貼近地板的部分不遮擋
     this.mat = new THREE.MeshBasicMaterial({colorWrite: false, side: THREE.DoubleSide, clippingPlanes: [this.cut]})
+    // 桌子占的範圍一定是空的：落在裡面的遮擋物不算，桌子靠牆或靠床時邊緣才不會被切成鋸齒
+    this.keep = {inv: {value: new THREE.Matrix4()}, half: {value: new THREE.Vector2(0, 0)}}
+    this.mat.onBeforeCompile = (s) => {
+      s.uniforms.keepInv = this.keep.inv; s.uniforms.keepHalf = this.keep.half
+      s.vertexShader = 'varying vec3 vKeep;\n' + s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+        vec4 kp = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          kp = instanceMatrix * kp;
+        #endif
+        vKeep = (modelMatrix * kp).xyz;`)
+      s.fragmentShader = 'uniform mat4 keepInv; uniform vec2 keepHalf; varying vec3 vKeep;\n' + s.fragmentShader.replace('void main() {', `void main() {
+        vec3 kq = (keepInv * vec4(vKeep, 1.0)).xyz;
+        if (abs(kq.x) < keepHalf.x && abs(kq.z) < keepHalf.y) discard;`)
+    }
     this.tint = new THREE.MeshBasicMaterial({color: 0xff5a1f, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false})
     this.blocks = []; this.showing = false        // 使用者用手指圈出來的「橡皮擦方塊」
     this.items = new Map(); this.floorY = null; this.seen = {planes: null, meshes: null}
   }
   reset() { for (const it of this.items.values()) this.drop(it); this.items.clear(); this.floorY = null; while (this.blocks.length) this.undo() }
+  keepOut(o, w, d) { this.keep.half.value.set(o.visible ? w / 2 : 0, o.visible ? d / 2 : 0); if (o.visible) this.keep.inv.value.copy(o.matrixWorld).invert() }
   drop(it) { if (it.mesh) { this.group.remove(it.mesh); it.mesh.geometry.dispose() } }
   update(frame, space, floorY) {
     const redo = floorY !== this.floorY

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import {hull, area, inside} from './room.js?v=5'
+import {hull, area, inside} from './room.js?v=6'
 
 // 自動感測家具：手機每一格往十幾個方向探測表面，把「哪裡有東西、多高」記在 5 公分的格子裡。
 // 有東西的格子做成看不見的柱子，後面的桌子就不會畫出來。
@@ -105,7 +105,7 @@ export class Sensor {
   // 桌子的範圍裡有幾格是家具
   overlap(p, r, w, d) {
     const c = Math.cos(r), s = Math.sin(r); let n = 0
-    for (let u = -w / 2; u <= w / 2; u += S * 2) for (let v = -d / 2; v <= d / 2; v += S * 2) {
+    for (let u = -w / 2; u <= w / 2; u += S) for (let v = -d / 2; v <= d / 2; v += S) {   // 牆只有一格厚，要每 5 公分檢查一次
       if (this.built.has(key(at(p.x + u * c + v * s), at(p.z - u * s + v * c)))) n++
     }
     return n
