@@ -1,0 +1,31 @@
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#f3f4f1;color:#1d1f1e;
+  font:16px/1.5 -apple-system,"PingFang TC","Noto Sans TC",sans-serif;-webkit-user-select:none;user-select:none}
+html.xr,html.xr body{background:transparent}
+canvas{position:fixed;inset:0;z-index:0}
+[hidden]{display:none!important}
+button{font:inherit;border:0;border-radius:10px;padding:10px 12px;min-height:44px;background:#fff;color:inherit}
+button:disabled{opacity:.55}
+.primary{background:#285a48;color:#fff;font-weight:600}
+#start{position:fixed;inset:0;z-index:10;background:#f3f4f1;display:flex;flex-direction:column;justify-content:center;gap:14px;padding:32px 24px}
+#start h1{margin:0;font-size:26px}#start p{margin:0}
+#startMsg{min-height:48px;color:#9a3412}
+#overlay{position:fixed;inset:0;z-index:5}
+#top{position:absolute;top:calc(env(safe-area-inset-top) + 10px);left:12px;right:12px;display:flex;gap:10px;align-items:flex-start;justify-content:space-between}
+#status{background:#fff;border-radius:10px;padding:10px 12px;font-weight:600}
+#exitBtn{flex:none;width:44px;padding:0}
+#diag{position:absolute;top:calc(env(safe-area-inset-top) + 64px);left:12px;background:rgba(0,0,0,.62);color:#fff;border-radius:8px;padding:4px 8px;font-size:12px;font-variant-numeric:tabular-nums}
+#diag:empty{display:none}
+#bottom{position:absolute;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom) + 10px);display:flex;flex-direction:column;gap:8px}
+#placeBtn{min-height:52px}
+#tools{display:flex;gap:6px}#tools button{flex:1;padding:8px 2px;font-size:14px;white-space:nowrap}
+#tools .on{background:#285a48;color:#fff}
+#chat{background:#fff;border-radius:14px;padding:10px 14px 14px;max-height:38vh;display:flex;flex-direction:column}
+#chat header{display:flex;justify-content:space-between;align-items:center}
+#chat header button{background:none;width:44px;margin-right:-10px}
+#msgs{overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.msg{padding:8px 12px;border-radius:12px;background:#e9eeea;max-width:88%;align-self:flex-start}
+.msg.me{background:#285a48;color:#fff;align-self:flex-end}
+#replies{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+#replies:empty{display:none}
+#replies button{border:1px solid #285a48;color:#285a48;padding:6px 12px;font-size:14px}
