@@ -1,18 +1,18 @@
 import * as THREE from 'three'
-import {TABLE, makeTable, makeA4} from './furniture.js?v=11'
-import {Room} from './room.js?v=11'
-import {Sensor} from './sense.js?v=11'
-import {Handles} from './handles.js?v=11'
-import {Mask} from './mask.js?v=11'
-import {Viewer} from './viewer.js?v=11'
+import {TABLE, makeTable, makeA4} from './furniture.js?v=12'
+import {Room} from './room.js?v=12'
+import {Sensor} from './sense.js?v=12'
+import {Handles} from './handles.js?v=12'
+import {Mask} from './mask.js?v=12'
+import {Viewer} from './viewer.js?v=12'
 
 // ---------- 可調整的設定 ----------
-const VERSION = 11
+const VERSION = 12
 const params = new URLSearchParams(location.search)
 const FLAT = params.get('view') === '3d'               // 三維版：?view=3d；沒加就是 AR 版。暫時的參數，A–D 對應哪一組還沒決定
 const DEBUG = params.has('debug')                     // 研究者模式：數據列、看感測、A4 對照
 const CHAT_DELAY = Number(params.get('delay') ?? 30)  // 可以自由看桌子後幾秒，對話自動出現
-const CHAT_STAY = Number(params.get('stay') ?? 8)     // 出現後停留幾秒，自動縮成一行
+const CHAT_STAY = Number(params.get('stay') ?? 6.5)   // 出現後停留幾秒，自動縮成一行
 const SCRIPT = {                                      // 測試用的替代腳本，不是正式內容
   open: '這張桌子寬 120、深 60、高 74 公分。',            // 20 字以內，縮小後剛好一行
   topics: {
@@ -506,6 +506,7 @@ const setup = async () => {
   const b = $('startBtn')
   $('startTitle').textContent = FLAT ? '在螢幕上看這張桌子' : '在你的空間看這張桌子'
   $('startText').textContent = FLAT ? '可以用手指轉動，從各個角度看。' : '請站在光線充足的地方，旁邊留一塊空的地板。'
+  document.documentElement.classList.toggle('flat', FLAT)
   if (FLAT) { b.textContent = '開始'; b.onclick = start3d; b.disabled = false; return }
   const ok = await Promise.resolve(navigator.xr?.isSessionSupported('immersive-ar')).catch(() => false)
   log('support', {ok: !!ok, ua: navigator.userAgent})

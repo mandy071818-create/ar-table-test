@@ -1,8 +1,8 @@
-import {TABLE} from './furniture.js?v=11'
+import {TABLE} from './furniture.js?v=12'
 
 // 三維版的看法：桌子固定在中間，手指改變的是「從哪裡看」。
 // 轉動等於 AR 裡繞著桌子走，放大等於走近；桌子、光線和影子都和 AR 版是同一份
-const NEAR = 0.9, FAR = 1.35, LOW = 0.05, HIGH = 1.4      // 最近幾公尺、最遠是一開始的幾倍、俯視角度的範圍（弧度，不會看到地板下面）
+const NEAR = 0.9, FAR = 1.35, TOP = 1.5      // 最近幾公尺、最遠是一開始的幾倍、上下各能轉多少（弧度，約 86 度：正上方和正下方都看得到，桌子不會上下顛倒）
 const FRONT = {yaw: 0, tilt: 0.42}                        // 一開始從正面、站著的高度看，和 AR 剛放好時一樣
 const INTRO = 6000, SWING = 0.4                           // 開場示範：幾毫秒、左右各轉多少（弧度）
 const RISE = 0.055                                        // 桌子比畫面正中間高一點，對話打開時才不會蓋到桌腳
@@ -24,7 +24,7 @@ export class Viewer {
   }
   stop() { this.on = false; this.fingers.clear(); this.intro.hidden = true }
   // 整張桌子不管轉到哪個角度，都放得進畫面、左右留一點空白的距離
-  get fit() { return Math.hypot(TABLE.w, TABLE.d) / 2 * 1.12 / Math.sin(Math.atan(Math.tan(this.camera.fov * Math.PI / 360) * Math.min(1, this.camera.aspect))) }
+  get fit() { return Math.hypot(TABLE.w, TABLE.d) / 2 * 1.17 / Math.sin(Math.atan(Math.tan(this.camera.fov * Math.PI / 360) * Math.min(1, this.camera.aspect))) }
 
   down(e) {
     if (!this.on || this.fingers.size > 1) return
@@ -40,7 +40,7 @@ export class Viewer {
     if (two) { this.kind = 'zoom'; this.want.zoom = clamp(this.want.zoom * gap() / g, 1 / FAR, this.fit / NEAR) }
     else if (this.kind !== 'zoom') {                      // 縮放完先抬起一指時，剩下那指不會讓桌子突然轉一下
       this.kind = 'turn'; const k = Math.PI / innerWidth  // 手指橫越整個畫面，剛好轉半圈
-      this.want.yaw -= dx * k; this.want.tilt = clamp(this.want.tilt + dy * k, LOW, HIGH)
+      this.want.yaw -= dx * k; this.want.tilt = clamp(this.want.tilt + dy * k, -TOP, TOP)
     }
   }
   up(e) {

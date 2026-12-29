@@ -38,6 +38,8 @@ button:disabled{opacity:.55}
 #ver{color:#6b706d;font-size:13px}
 .tools{display:flex;gap:6px}.tools button{flex:1;padding:8px 2px;font-size:14px;white-space:nowrap}
 .tools .on{background:#285a48;color:#fff}
+/* 三維版在 Safari 裡，網頁會延伸到浮動的網址列後面；100svh 是扣掉網址列的高度，讓對話停在它上方 */
+.flat #bottom{bottom:max(calc(env(safe-area-inset-bottom) + 10px),calc(100% - 100svh + 10px))}
 /* 對話：半透明底，看得到後面的房間和桌子。0.62 是最暗的背景下字還讀得清楚的底線 */
 #chat{background:rgba(255,255,255,.62);border:1px solid rgba(255,255,255,.75);border-radius:18px;overflow:hidden}
 #chat button{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;background:none;border-radius:0;text-align:left;padding:10px 16px}
