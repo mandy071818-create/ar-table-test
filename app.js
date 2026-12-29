@@ -1,20 +1,22 @@
 import * as THREE from 'three'
-import {TABLE, makeTable, makeA4} from './furniture.js?v=9'
-import {Room} from './room.js?v=9'
-import {Sensor} from './sense.js?v=9'
-import {Handles} from './handles.js?v=9'
-import {Mask} from './mask.js?v=9'
+import {TABLE, makeTable, makeA4} from './furniture.js?v=10'
+import {Room} from './room.js?v=10'
+import {Sensor} from './sense.js?v=10'
+import {Handles} from './handles.js?v=10'
+import {Mask} from './mask.js?v=10'
 
 // ---------- 可調整的設定 ----------
-const VERSION = 9
+const VERSION = 10
 const params = new URLSearchParams(location.search)
 const DEBUG = params.has('debug')                     // 研究者模式：數據列、看感測、A4 對照
-const CHAT_DELAY = Number(params.get('delay') ?? 8)   // 放好桌子後幾秒，對話自動出現
+const CHAT_DELAY = Number(params.get('delay') ?? 30)  // 放好桌子後幾秒，對話自動出現
+const CHAT_STAY = Number(params.get('stay') ?? 8)     // 出現後停留幾秒，自動縮成一行
 const SCRIPT = {                                      // 測試用的替代腳本，不是正式內容
-  open: '這張桌子寬 120 公分、深 60 公分、高 74 公分，桌面為橡木貼皮。',
-  replies: {
-    '材質怎麼樣？': '桌面是橡木貼皮，桌腳是實木，表面為霧面塗裝。',
-    '還需要多少空間？': '椅子後方一般會再預留約 75 公分，方便拉開與走動。',
+  open: '這張桌子寬 120、深 60、高 74 公分。',            // 20 字以內，縮小後剛好一行
+  topics: {
+    '空間': '椅子後方一般會再預留約 75 公分，方便拉開與走動。',
+    '材質': '桌面是橡木貼皮，桌腳是實木，表面為霧面塗裝。',
+    '日常使用': '平常用擰乾的濕布擦拭即可，桌腳底部有保護墊。',
   },
 }
 
@@ -72,7 +74,7 @@ let placing = true            // 物件跟著畫面中央移動，按「放在�
 let probes = [], goodRays = 0, floorAt = 0        // 往不同方向的探測線
 let floorY = null, seekAt = 0, lowSince = 0, scan = null    // 地板高度；第一步先對著腳邊的地板找出來
 let erasing = false, eraseAt = 0, raised = null, stroke = null, addedAt = -1e9   // 「擦掉」模式：圈出會擋住桌子的家具
-let hasHit = false, block = '', tracked = true, chatShown = false, placedAt = 0, runT = 0
+let hasHit = false, block = '', tracked = true, chatShown = false, chatStay = 0, chatAt = 0, placedAt = 0, runT = 0
 const target = () => (mode === 'a4' ? a4 : furniture)
 let drag = null, shownAt = -1e9, adjusted = false      // 手指正在拖什麼、操作標示何時出現、有沒有自己調過
 let jam = false, jamAt = 0, stuck = ''       // 放好的桌子其實放不下（後來才認出家具）；拖到放不下的地方時的提示
@@ -81,6 +83,7 @@ const hint = (text, ms = 2500) => { note = text; noteTill = performance.now() + 
 
 const setStatus = () => {
   $('status').classList.toggle('warn', tracked && !erasing && mode === 'table' && !!(stuck || jam || (placing && block && floorY !== null)))
+  $('chat').hidden = !chatShown || placing || erasing || mode === 'a4'      // 對話由系統先主動出現；重新擺放時先收起來，放好再回來
   if (erasing) return setEraseStatus()
   $('status').textContent = !tracked ? '追蹤不穩，請放慢移動'
     : stuck ? stuck
@@ -95,34 +98,43 @@ const setStatus = () => {
     : !adjusted ? '拖桌子可以移動，拖桌面的圓圈可以旋轉' : '可以繞著桌子走走看，也能再拖動調整'
   $('placeBtn').hidden = !placing; $('placeBtn').disabled = !hasHit
   $('placeBtn').textContent = floorY === null ? '正在找地板…' : block ? '這裡放不下' : '放在這裡'
-  $('tools').hidden = placing; $('erase').hidden = $('draw').hidden = $('cross').hidden = true
+  $('tools').hidden = placing || !DEBUG; $('erase').hidden = $('draw').hidden = $('cross').hidden = true
   $('a4Btn').classList.toggle('on', mode === 'a4')
   $('a4Btn').textContent = mode === 'a4' ? '回到桌子' : 'A4 對照'
   $('a4Btn').hidden = !DEBUG; $('eraseBtn').hidden = !DEBUG || mode === 'a4'
-  $('chatBtn').hidden = mode === 'a4' || !chatShown || !$('chat').hidden      // 對話由系統先主動出現，關掉後才能再打開
 }
 
 // ---------- 對話 ----------
-const say = (text, me) => {
-  const d = document.createElement('div'); d.className = me ? 'msg me' : 'msg'; d.textContent = text
-  $('msgs').append(d); $('msgs').scrollTop = 1e6
+// 系統主動帶出開場句和三個主題，停留幾秒後縮成一行；使用者自己點過就不再自動縮小
+const fold = (on, by) => {
+  chatStay = 0; $('chat').classList.toggle('fold', on); $('chatBar').setAttribute('aria-expanded', !on); log('chat_fold', {on, by})
 }
-const openChat = (by) => {
-  $('chat').hidden = false; log('chat_open', {by})
-  if (chatShown) return setStatus()
-  chatShown = true; setStatus(); say(SCRIPT.open)
-  for (const [q, a] of Object.entries(SCRIPT.replies)) {
-    const b = document.createElement('button'); b.textContent = q
-    b.onclick = () => { b.remove(); say(q, true); log('chat_reply', {q}); setTimeout(() => say(a), 700) }
-    $('replies').append(b)
+const topics = Object.entries(SCRIPT.topics).map(([name, text]) => {
+  const item = document.createElement('div'), b = document.createElement('button'), more = document.createElement('div'), p = document.createElement('p')
+  item.className = 'topic'; b.textContent = name; b.className = 'chev'; more.className = 'more'; p.textContent = text
+  more.append(p); item.append(b, more); $('topics').append(item)
+  const show = (on) => { item.classList.toggle('on', on); b.setAttribute('aria-expanded', on) }
+  b.onclick = () => {                            // 一次只開一個
+    const on = !item.classList.contains('on'); chatStay = 0
+    for (const t of topics) t(false)
+    show(on); log('chat_topic', {name, on})
   }
+  show(false); return show
+})
+$('chatText').textContent = SCRIPT.open
+$('chatBar').onclick = () => fold(!$('chat').classList.contains('fold'), 'user')
+const openChat = () => {
+  chatShown = true; for (const t of topics) t(false)
+  fold(false, 'auto'); chatStay = CHAT_STAY * 1000; log('chat_open', {after: Math.round((Date.now() - placedAt) / 1000)}); setStatus()
 }
-$('chatBtn').onclick = () => { if ($('chat').hidden) openChat('user'); else $('chat').hidden = true }
-$('chatClose').onclick = () => { $('chat').hidden = true; setStatus() }
+const chatTick = (now) => {                      // 只算對話真的看得到的時間
+  const dt = Math.min(now - chatAt, 200); chatAt = now
+  if (chatStay > 0 && !$('chat').hidden && (chatStay -= dt) <= 0) fold(true, 'auto')
+}
 
 // ---------- 擺放 ----------
 const startPlacing = () => {
-  placing = true; hasHit = false; block = stuck = ''; jam = false; drag = null; handles.light(null); $('chat').hidden = true
+  placing = true; hasHit = false; block = stuck = ''; jam = false; drag = null; handles.light(null)
   target().visible = false; setStatus()
 }
 const place = (by) => {
@@ -258,7 +270,7 @@ const locate = (now) => {
 }
 $('a4Btn').onclick = () => {
   mode = mode === 'a4' ? 'table' : 'a4'; log('mode', {mode})
-  $('chat').hidden = true; furniture.visible = mode === 'table'; a4.visible = false
+  furniture.visible = mode === 'table'; a4.visible = false
   if (mode === 'a4') startPlacing(); else { placing = false; setStatus() }   // 桌子留在原位
 }
 
@@ -280,7 +292,7 @@ const setEraseStatus = () => {
 }
 const setErase = (on) => {
   erasing = on; stroke = null; eraseAt = performance.now(); raised = null
-  $('trail').setAttribute('points', ''); $('chat').hidden = true; room.show(on); sensor.show(on)
+  $('trail').setAttribute('points', ''); room.show(on); sensor.show(on)
   log('erase', {on, blocks: room.blocks.length}); setStatus()
 }
 const inv = new THREE.Matrix4(), v3 = new THREE.Vector3()
@@ -337,7 +349,8 @@ const onFrame = (now, frame) => {
     furniture.updateMatrixWorld(); room.keepOut(furniture, TABLE.w + 0.04, TABLE.d + 0.04); judge(now); const bad = jam || (placing && !!block); mask.update(sensor, furniture, eye, floorY, bad); paint(placing || jam, bad || !!stuck)
     handles.fit(eye.distanceTo(furniture.position)); handles.group.visible = mode === 'table' && !erasing && eye.y > furniture.position.y + TABLE.h + 0.05 && (!placing || hasHit); handles.dim(!placing && !drag && now - shownAt > 6000)
     locate(now)
-    if (placedAt && !chatShown && !drag && !placing && !erasing && mode === 'table' && Date.now() - placedAt > CHAT_DELAY * 1000) openChat('auto')
+    if (placedAt && !chatShown && !drag && !placing && !erasing && mode === 'table' && Date.now() - placedAt > CHAT_DELAY * 1000) openChat()
+    chatTick(now)
     stats(now)
   }
   renderer.render(scene, camera)
@@ -454,7 +467,7 @@ const start = async () => {
     hitSource = await xr.requestHitTestSource({space: viewerSpace}); probes = []; goodRays = 0
     makeProbes().catch((e) => log('error', {msg: 'probes: ' + e.message}))
     document.documentElement.classList.add('xr'); $('start').hidden = true
-    runT = performance.now(); seekAt = gap = 0; mode = 'table'; placedAt = 0; adjusted = false; noteTill = oddAt = 0; slack = LOOSE; erasing = false; floorY = scan = null; room.reset(); sensor.reset(); sensor.show(false); startPlacing()
+    runT = performance.now(); seekAt = gap = 0; mode = 'table'; placedAt = 0; chatShown = false; chatStay = 0; adjusted = false; noteTill = oddAt = 0; slack = LOOSE; erasing = false; floorY = scan = null; room.reset(); sensor.reset(); sensor.show(false); startPlacing()
     log('ar_started', {overlay: xr.domOverlayState?.type || null, blend: xr.environmentBlendMode || null})
   } catch (e) {
     log('error', {msg: 'start: ' + (e?.message || e)})

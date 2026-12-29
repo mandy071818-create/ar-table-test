@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>AR 測試頁</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 <!-- 版本固定，避免施測期間自動更新 -->
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.183.2/build/three.module.min.js"}}</script>
 </head>
@@ -31,16 +31,14 @@
   <div id="diag"></div>
   <div id="bottom">
     <section id="chat" hidden aria-label="購物助理">
-      <header><strong>購物助理</strong><button id="chatClose" aria-label="關閉對話">✕</button></header>
-      <div id="msgs" aria-live="polite"></div>
-      <div id="replies"></div>
+      <button id="chatBar" class="chev" aria-expanded="true" aria-controls="topics"><span><small>購物助理</small><span id="chatText"></span></span></button>
+      <div class="more"><div id="topics"></div></div>
     </section>
     <div id="find" hidden><span id="findArrow" aria-hidden="true">↑</span><span id="findText"></span></div>
     <button id="bringBtn" class="primary" hidden>把桌子搬來這裡</button>
     <button id="placeBtn" class="primary" disabled>放在這裡</button>
     <nav id="tools" class="tools" hidden>
-      <button id="chatBtn">對話</button>
-      <!-- 以下兩個只在研究者模式（網址加 ?debug=1）出現 -->
+      <!-- 這兩個只在研究者模式（網址加 ?debug=1）出現 -->
       <button id="eraseBtn">看感測</button>
       <button id="a4Btn">A4 對照</button>
     </nav>
@@ -52,6 +50,6 @@
     </nav>
   </div>
 </div>
-<script type="module" src="app.js?v=9"></script>
+<script type="module" src="app.js?v=10"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import {TABLE} from './furniture.js?v=9'
+import {TABLE} from './furniture.js?v=10'
 
 // 柔邊遮擋：把感測到的家具畫成一張俯視圖（離邊緣多遠、多高），
 // 桌子上的每個點往鏡頭看回去，中間有家具就變透明。邊緣是平順的線，不會出現格子的鋸齒。
