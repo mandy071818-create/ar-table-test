@@ -1,15 +1,17 @@
 import * as THREE from 'three'
-import {TABLE, makeTable, makeA4} from './furniture.js?v=10'
-import {Room} from './room.js?v=10'
-import {Sensor} from './sense.js?v=10'
-import {Handles} from './handles.js?v=10'
-import {Mask} from './mask.js?v=10'
+import {TABLE, makeTable, makeA4} from './furniture.js?v=11'
+import {Room} from './room.js?v=11'
+import {Sensor} from './sense.js?v=11'
+import {Handles} from './handles.js?v=11'
+import {Mask} from './mask.js?v=11'
+import {Viewer} from './viewer.js?v=11'
 
 // ---------- 可調整的設定 ----------
-const VERSION = 10
+const VERSION = 11
 const params = new URLSearchParams(location.search)
+const FLAT = params.get('view') === '3d'               // 三維版：?view=3d；沒加就是 AR 版。暫時的參數，A–D 對應哪一組還沒決定
 const DEBUG = params.has('debug')                     // 研究者模式：數據列、看感測、A4 對照
-const CHAT_DELAY = Number(params.get('delay') ?? 30)  // 放好桌子後幾秒，對話自動出現
+const CHAT_DELAY = Number(params.get('delay') ?? 30)  // 可以自由看桌子後幾秒，對話自動出現
 const CHAT_STAY = Number(params.get('stay') ?? 8)     // 出現後停留幾秒，自動縮成一行
 const SCRIPT = {                                      // 測試用的替代腳本，不是正式內容
   open: '這張桌子寬 120、深 60、高 74 公分。',            // 20 字以內，縮小後剛好一行
@@ -95,10 +97,11 @@ const setStatus = () => {
     : placing && performance.now() - floorAt < 5000 ? '慢慢掃過四周，讓手機認識家具'
     : placing ? (mode === 'a4' ? '把橘框移到想放的位置' : '手機對著想放的地方，也可以用手指拖桌子')
     : mode === 'a4' ? '把真的 A4 紙放進橘框裡比對'
+    : FLAT ? (!adjusted ? '單指拖曳可以旋轉，兩指可以放大縮小' : '可以從各個角度看，也能放大縮小')
     : !adjusted ? '拖桌子可以移動，拖桌面的圓圈可以旋轉' : '可以繞著桌子走走看，也能再拖動調整'
   $('placeBtn').hidden = !placing; $('placeBtn').disabled = !hasHit
   $('placeBtn').textContent = floorY === null ? '正在找地板…' : block ? '這裡放不下' : '放在這裡'
-  $('tools').hidden = placing || !DEBUG; $('erase').hidden = $('draw').hidden = $('cross').hidden = true
+  $('tools').hidden = placing || !DEBUG || FLAT; $('erase').hidden = $('draw').hidden = $('cross').hidden = true
   $('a4Btn').classList.toggle('on', mode === 'a4')
   $('a4Btn').textContent = mode === 'a4' ? '回到桌子' : 'A4 對照'
   $('a4Btn').hidden = !DEBUG; $('eraseBtn').hidden = !DEBUG || mode === 'a4'
@@ -127,7 +130,9 @@ const openChat = () => {
   chatShown = true; for (const t of topics) t(false)
   fold(false, 'auto'); chatStay = CHAT_STAY * 1000; log('chat_open', {after: Math.round((Date.now() - placedAt) / 1000)}); setStatus()
 }
-const chatTick = (now) => {                      // 只算對話真的看得到的時間
+const chatTick = (now, busy) => {                // busy：手指還在操作，等放開才出現
+  if (placedAt && !chatShown && !busy && Date.now() - placedAt > CHAT_DELAY * 1000) openChat()
+  // 停留的秒數只算對話真的看得到的時間
   const dt = Math.min(now - chatAt, 200); chatAt = now
   if (chatStay > 0 && !$('chat').hidden && (chatStay -= dt) <= 0) fold(true, 'auto')
 }
@@ -198,7 +203,7 @@ const touchTable = (cx, cy, pad, low = 0) => { // 手指有沒有按在桌子上
 }
 const touch = $('touch')
 touch.addEventListener('pointerdown', (e) => {
-  if (drag || erasing || mode !== 'table' || floorY === null || !furniture.visible) return
+  if (FLAT || drag || erasing || mode !== 'table' || floorY === null || !furniture.visible) return
   const cx = e.clientX, cy = e.clientY, now = performance.now()
   const o = furniture, top = o.position.y + TABLE.h, q = eye.y > top + 0.05 && onPlane(cx, cy, top)      // 先看有沒有按在桌面的旋轉圈上
   if (q) o.worldToLocal(corner.set(q.x, top, q.z))
@@ -349,10 +354,9 @@ const onFrame = (now, frame) => {
     furniture.updateMatrixWorld(); room.keepOut(furniture, TABLE.w + 0.04, TABLE.d + 0.04); judge(now); const bad = jam || (placing && !!block); mask.update(sensor, furniture, eye, floorY, bad); paint(placing || jam, bad || !!stuck)
     handles.fit(eye.distanceTo(furniture.position)); handles.group.visible = mode === 'table' && !erasing && eye.y > furniture.position.y + TABLE.h + 0.05 && (!placing || hasHit); handles.dim(!placing && !drag && now - shownAt > 6000)
     locate(now)
-    if (placedAt && !chatShown && !drag && !placing && !erasing && mode === 'table' && Date.now() - placedAt > CHAT_DELAY * 1000) openChat()
-    chatTick(now)
+    chatTick(now, drag || placing || erasing || mode !== 'table')
     stats(now)
-  }
+  } else if (viewer.on) { viewer.update(now); eye.copy(camera.position); chatTick(now, viewer.busy); stats(now) }
   renderer.render(scene, camera)
 }
 // 每條探測線打到的表面都記下來
@@ -445,11 +449,20 @@ const stats = (now) => {
   setStatus()
   const fps = Math.round(frames * 1000 / (now - fpsT)); frames = 0; fpsT = now
   const s = Math.floor((performance.now() - runT) / 1000), h = target().visible ? eye.y - target().position.y : null
-  if (DEBUG) $('diag').textContent = `第 ${VERSION} 版｜${fps} FPS｜離地 ${h === null ? '—' : Math.round(h * 100) + ' 公分'}｜${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}｜探測 ${1 + Math.round(goodRays)} 線 ${sensor.tint.count} 格｜位置差 ${Math.round(gap * 100)} 公分`
+  if (DEBUG) $('diag').textContent = FLAT ? `第 ${VERSION} 版｜${fps} FPS｜距離 ${eye.length().toFixed(1)} 公尺｜${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `第 ${VERSION} 版｜${fps} FPS｜離地 ${h === null ? '—' : Math.round(h * 100) + ' 公分'}｜${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}｜探測 ${1 + Math.round(goodRays)} 線 ${sensor.tint.count} 格｜位置差 ${Math.round(gap * 100)} 公分`
   if (now - lastLog > 10000) { lastLog = now; log('perf', {fps, ...room.seen, rays: 1 + Math.round(goodRays), cells: sensor.tint.count, camHeight: h === null ? null : +h.toFixed(3), placing}) }
 }
 
 // ---------- 開始與結束 ----------
+const fresh = () => { runT = performance.now(); placedAt = chatStay = 0; chatShown = adjusted = false }      // 每次開始都重新計時
+// 三維版：桌子直接出現在畫面中間，從這時候開始算 30 秒
+const viewer = new Viewer(camera, $('touch'), $('intro'), (kind) => {
+  adjusted = true; log('view', {kind, deg: Math.round(viewer.want.yaw * 180 / Math.PI), tilt: Math.round(viewer.want.tilt * 180 / Math.PI), zoom: +viewer.want.zoom.toFixed(2)}); setStatus()
+})
+const start3d = () => {
+  fresh(); placing = false; floorY = 0; furniture.visible = true; placedAt = Date.now()
+  $('start').hidden = true; $('overlay').hidden = false; viewer.start(); setStatus(); log('3d_started', {w: innerWidth, h: innerHeight})
+}
 const clip = `https://appclip.needle.tools/ar?url=${encodeURIComponent(location.href)}`
 const start = async () => {
   $('startMsg').textContent = ''; $('startBtn').disabled = true
@@ -467,7 +480,7 @@ const start = async () => {
     hitSource = await xr.requestHitTestSource({space: viewerSpace}); probes = []; goodRays = 0
     makeProbes().catch((e) => log('error', {msg: 'probes: ' + e.message}))
     document.documentElement.classList.add('xr'); $('start').hidden = true
-    runT = performance.now(); seekAt = gap = 0; mode = 'table'; placedAt = 0; chatShown = false; chatStay = 0; adjusted = false; noteTill = oddAt = 0; slack = LOOSE; erasing = false; floorY = scan = null; room.reset(); sensor.reset(); sensor.show(false); startPlacing()
+    fresh(); seekAt = gap = 0; mode = 'table'; noteTill = oddAt = 0; slack = LOOSE; erasing = false; floorY = scan = null; room.reset(); sensor.reset(); sensor.show(false); startPlacing()
     log('ar_started', {overlay: xr.domOverlayState?.type || null, blend: xr.environmentBlendMode || null})
   } catch (e) {
     log('error', {msg: 'start: ' + (e?.message || e)})
@@ -476,21 +489,24 @@ const start = async () => {
   }
 }
 const onEnd = () => {
-  log('ar_ended'); for (const s of [hitSource, ...probes.map((p) => p.src)]) s?.cancel?.()
+  log(FLAT ? '3d_ended' : 'ar_ended'); viewer.stop(); for (const s of [hitSource, ...probes.map((p) => p.src)]) s?.cancel?.()
   hitSource = null; probes = []; xr = null
   furniture.visible = a4.visible = false; $('chat').hidden = true
   document.documentElement.classList.remove('xr')
   $('overlay').hidden = true; $('start').hidden = false; $('startBtn').disabled = false
 }
-$('exitBtn').onclick = () => xr?.end()
+$('exitBtn').onclick = () => { if (FLAT) onEnd(); else xr?.end() }
 document.addEventListener('visibilitychange', () => log('visibility', {state: document.visibilityState}))
 addEventListener('resize', () => { if (!xr) { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight) } })
 renderer.setAnimationLoop(onFrame)
-if (DEBUG) window.dbg = {room, sensor, mask, handles, furniture, goal, rayAt, project, renderer}
+if (DEBUG) window.dbg = {room, sensor, mask, handles, viewer, furniture, goal, rayAt, project, renderer}
 $('ver').textContent = `測試版 第 ${VERSION} 版`
 
 const setup = async () => {
   const b = $('startBtn')
+  $('startTitle').textContent = FLAT ? '在螢幕上看這張桌子' : '在你的空間看這張桌子'
+  $('startText').textContent = FLAT ? '可以用手指轉動，從各個角度看。' : '請站在光線充足的地方，旁邊留一塊空的地板。'
+  if (FLAT) { b.textContent = '開始'; b.onclick = start3d; b.disabled = false; return }
   const ok = await Promise.resolve(navigator.xr?.isSessionSupported('immersive-ar')).catch(() => false)
   log('support', {ok: !!ok, ua: navigator.userAgent})
   if (ok) { b.textContent = '開啟 AR'; b.onclick = start; b.disabled = false }

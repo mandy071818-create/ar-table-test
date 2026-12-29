@@ -10,14 +10,14 @@ button:disabled{opacity:.55}
 #start{position:fixed;inset:0;z-index:10;background:#f3f4f1;display:flex;flex-direction:column;justify-content:center;gap:14px;padding:32px 24px}
 #start h1{margin:0;font-size:26px}#start p{margin:0}
 #startMsg{min-height:48px;color:#9a3412}
-#overlay{position:fixed;inset:0;z-index:5}
+#overlay{position:fixed;inset:0;z-index:5;touch-action:none}   /* 兩指在對話上張開時，不要變成放大整個網頁 */
 #touch,#draw{position:absolute;inset:0;touch-action:none}
 #draw svg{width:100%;height:100%;display:block}
 #trail{fill:rgba(255,90,31,.25);stroke:#ff5a1f;stroke-width:5;stroke-linejoin:round;stroke-linecap:round}
 #cross{position:absolute;left:50%;top:50%;width:28px;height:28px;margin:-14px;pointer-events:none;opacity:.7;
   background:linear-gradient(#fff,#fff) center/3px 100% no-repeat,linear-gradient(#fff,#fff) center/100% 3px no-repeat;filter:drop-shadow(0 0 2px #000)}
 #cross.on{opacity:1;background:linear-gradient(#ff5a1f,#ff5a1f) center/3px 100% no-repeat,linear-gradient(#ff5a1f,#ff5a1f) center/100% 3px no-repeat}
-#top,#bottom,#status,#diag,#find{pointer-events:none}
+#top,#bottom,#status,#diag,#find,#intro{pointer-events:none}
 #top>button,#bottom>button,#bottom>nav,#bottom>section{pointer-events:auto}
 #top{position:absolute;top:calc(env(safe-area-inset-top) + 10px);left:12px;right:12px;display:flex;padding-right:56px}
 #status{background:#fff;border-radius:10px;padding:10px 12px;font-weight:600}
@@ -30,6 +30,11 @@ button:disabled{opacity:.55}
 #placeBtn,#bringBtn{min-height:52px}
 #find{align-self:center;display:flex;align-items:center;gap:8px;background:#fff;border-radius:22px;padding:8px 16px;font-weight:600}
 #findArrow{display:inline-block;font-size:22px;line-height:1;color:#285a48}
+#intro{position:absolute;left:50%;top:67%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:2px;font-weight:600;opacity:0;transition:opacity .4s}
+#intro.on{opacity:1}
+#intro svg{overflow:visible}
+#intro path{stroke:#285a48;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
+#intro .arc{fill:none}#intro .hand path{fill:#fff}
 #ver{color:#6b706d;font-size:13px}
 .tools{display:flex;gap:6px}.tools button{flex:1;padding:8px 2px;font-size:14px;white-space:nowrap}
 .tools .on{background:#285a48;color:#fff}
