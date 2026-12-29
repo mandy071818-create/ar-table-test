@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import {TABLE} from './furniture.js?v=7'
+import {TABLE} from './furniture.js?v=8'
 
 // 柔邊遮擋：把感測到的家具畫成一張俯視圖（離邊緣多遠、多高），
 // 桌子上的每個點往鏡頭看回去，中間有家具就變透明。邊緣是平順的線，不會出現格子的鋸齒。
@@ -53,7 +53,7 @@ export class Mask {
     this.bytes = new Uint8Array(N * N * 4); this.want = new Float32Array(N * N * 4); this.cur = new Float32Array(N * N * 4)
     this.tex = new THREE.DataTexture(this.bytes, N, N); this.tex.magFilter = this.tex.minFilter = THREE.LinearFilter
     this.u = {occMap: {value: this.tex}, occBox: {value: new THREE.Vector4(0, 0, 1 / (N * S), 0)}, occTop: {value: 0}, occEye: {value: new THREE.Vector3()}, occKeep: {value: new THREE.Matrix4()}}
-    this.i0 = this.j0 = 0; this.moving = 0; this.from = null
+    this.i0 = this.j0 = 0; this.moving = 0; this.from = null; this.top = 0
   }
   // 讓一般材質會被家具擋住
   apply(mat) {
@@ -77,18 +77,19 @@ export class Mask {
           gl_FragColor = vec4(0.0, 0.0, 0.0, a * seen());
         }`})
     const o = new THREE.Mesh(new THREE.PlaneGeometry(TABLE.w + 0.3, TABLE.d + 0.3).rotateX(-Math.PI / 2), m)
-    o.position.y = 0.002; o.renderOrder = -0.5; return o
+    o.position.y = 0.002; o.renderOrder = -0.5; return this.shade = o
   }
 
   // 每一格更新：桌子走遠了就重畫，內容改變時慢慢過渡，不會一跳一跳
-  update(sensor, table, eye, floorY) {
+  update(sensor, table, eye, floorY, off = false) {     // off：放不下的時候，整張桌子都畫出來
     this.u.occEye.value.copy(eye); this.u.occKeep.value.copy(table.matrixWorld).invert()
     if (floorY === null) { this.u.occTop.value = 0; this.from = null; return }
-    this.u.occBox.value.w = floorY
+    this.u.occBox.value.w = floorY; this.shade.visible = !off
     const i = Math.floor(table.position.x / S) - N / 2, j = Math.floor(table.position.z / S) - N / 2
     const jump = !this.from || Math.max(Math.abs(i - this.i0), Math.abs(j - this.j0)) > 16
     if (jump) { this.i0 = i; this.j0 = j; this.u.occBox.value.x = i * S; this.u.occBox.value.y = j * S }
     if (jump || this.from !== sensor.built) { this.from = sensor.built; this.draw(sensor.built, sensor.shapes); this.moving = 40 }
+    this.u.occTop.value = off ? 0 : this.top
     if (!this.moving) return
     const k = jump ? 1 : 0.14, c = this.cur, w = this.want, b = this.bytes; this.moving--
     for (let n = 0; n < c.length; n++) { c[n] += (w[n] - c[n]) * (this.moving ? k : 1); b[n] = c[n] * 255 + 0.5 }
@@ -123,6 +124,6 @@ export class Mask {
       for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const w = (2 - Math.abs(a)) * (2 - Math.abs(b)) / 16, n = (j + b) * N + i + a; cov[n] += w; sum[n] += w * h }
     }
     for (let n = 0; n < cov.length; n++) if (cov[n]) put(n, 2, (0.2 - cov[n]) * 0.15, sum[n] / cov[n])
-    this.u.occTop.value = top
+    this.top = top
   }
 }

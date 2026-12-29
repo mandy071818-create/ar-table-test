@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import {hull, area, inside} from './room.js?v=7'
+import {hull, area, inside} from './room.js?v=8'
 
 // 自動感測家具：手機每一格往十幾個方向探測表面，把「哪裡有東西、多高」記在 5 公分的格子裡。
 // 相連的格子再整理成輪廓平直的家具（shapes），交給 mask.js 去遮後面的桌子。
@@ -7,17 +7,19 @@ const S = 0.05, MAX = 8000
 const key = (i, j) => (i + 2048) * 4096 + (j + 2048)
 const at = (v) => Math.floor(v / S)
 
-// 包住一組點、面積最小的長方形（床、櫃子、桌子大多是長方形）
-const rect = (poly) => {
-  let best = null
+// 包住一組點的長方形（床、櫃子、桌子大多是長方形），每個方向一個，從面積小的排起
+const rects = (poly) => {
+  const dirs = [], all = []
   for (let n = 0; n < poly.length; n++) {
-    const a = poly[n], b = poly[(n + 1) % poly.length], L = Math.hypot(b.x - a.x, b.z - a.z); if (L < 1e-6) continue
-    const ux = (b.x - a.x) / L, uz = (b.z - a.z) / L; let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9
-    for (const p of poly) { const u = p.x * ux + p.z * uz, v = p.z * ux - p.x * uz; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v) }
-    const A = (u1 - u0) * (v1 - v0)
-    if (!best || A < best.A) best = {A, p: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => ({x: u * ux - v * uz, z: u * uz + v * ux}))}
+    const a = poly[n], b = poly[(n + 1) % poly.length], L = Math.hypot(b.x - a.x, b.z - a.z); if (L > 1e-6) dirs.push([(b.x - a.x) / L, (b.z - a.z) / L])
   }
-  return best
+  for (let a = 0; a < 90; a += 3) dirs.push([Math.cos(a * Math.PI / 180), Math.sin(a * Math.PI / 180)])
+  for (const [ux, uz] of dirs) {
+    let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9
+    for (const p of poly) { const u = p.x * ux + p.z * uz, v = p.z * ux - p.x * uz; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v) }
+    all.push({A: (u1 - u0) * (v1 - v0), p: [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => ({x: u * ux - v * uz, z: u * uz + v * ux}))})
+  }
+  return all.sort((a, b) => a.A - b.A)
 }
 
 export class Sensor {
@@ -43,8 +45,8 @@ export class Sensor {
     const i = at(p.x), j = at(p.z), k = key(i, j), h = p.y - floorY; let c = this.cells.get(k)
     if (h < 0.05) { if (c) { c.n -= 1; if (c.n <= 0) this.cells.delete(k); this.dirty = true } this.low.set(k, 0); return }
     if (h < 0.08 || h > 1.7) return
-    if (!c) this.cells.set(k, c = {i, j, n: 0, h, side, x: p.x, z: p.z})
-    c.side &&= side; c.n = Math.min(c.n + 1, 20); c.x += (p.x - c.x) / c.n; c.z += (p.z - c.z) / c.n     // 這一格裡實際打到的平均位置
+    if (!c) this.cells.set(k, c = {i, j, n: 0, h, lo: h, side, x: p.x, z: p.z})
+    c.side &&= side; c.lo = Math.min(c.lo, h); c.n = Math.min(c.n + 1, 20); c.x += (p.x - c.x) / c.n; c.z += (p.z - c.z) / c.n     // 這一格裡實際打到的平均位置
     if (h > c.h) c.h += (h - c.h) * 0.5; else if (c.h - h < 0.06) c.h += (h - c.h) * 0.1
     if (c.n >= 2 && this.low.get(k) < c.h) this.low.set(k, c.h)
     this.dirty = true
@@ -55,6 +57,14 @@ export class Sensor {
     let n = 0
     for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (a || b) { const o = this.cells.get(key(c.i + a, c.j + b)); if (o && Math.abs(o.h - c.h) < 0.07 && ++n > 1) return true }
     return false
+  }
+  // 長方形裡有多少面積確認過是空的（平方公尺）
+  empty(p, h, on) {
+    const X = p.map((q) => q.x), Z = p.map((q) => q.z); let n = 0
+    for (let i = at(Math.min(...X)); i <= at(Math.max(...X)); i++) for (let j = at(Math.min(...Z)); j <= at(Math.max(...Z)); j++) {
+      const k = key(i, j); if (this.low.get(k) < h - 0.06 && !on.has(k) && inside(p, (i + 0.5) * S, (j + 0.5) * S)) n++
+    }
+    return n * S * S
   }
   // 大件家具的邊緣常常沒掃到：每一邊往外推，碰到確認是空的地方、側面或別的東西就停，最多 15 公分
   grow(p, h, on) {
@@ -79,7 +89,7 @@ export class Sensor {
     if (!this.dirty || now - this.builtAt < 500) return
     this.dirty = false; this.builtAt = now
     const on = new Map()
-    for (const [k, c] of this.cells) if (c.n >= 2 || this.backed(c)) on.set(k, {i: c.i, j: c.j, h: c.h, side: c.side, x: c.x, z: c.z, hit: true})
+    for (const [k, c] of this.cells) if (c.n >= 2 || this.backed(c)) on.set(k, {i: c.i, j: c.j, h: c.h, lo: c.lo, side: c.side, x: c.x, z: c.z, hit: true})
     // 兩個高度相近的格子中間沒看過地板，就當成同一件家具補起來（最多 40 公分）
     for (const [di, dj] of [[1, 0], [0, 1], [1, 0]]) for (const a of [...on.values()]) {
       for (let g = 1; g <= 8; g++) {
@@ -87,7 +97,7 @@ export class Sensor {
         if (this.low.get(k) < a.h - 0.06) break
         const b = on.get(k); if (!b) continue
         if (g > 1 && Math.abs(a.h - b.h) < 0.15) for (let q = 1; q < g; q++) {
-          const i = a.i + di * q, j = a.j + dj * q; on.set(key(i, j), {i, j, h: a.h + (b.h - a.h) * q / g, side: a.side && b.side, x: (i + 0.5) * S, z: (j + 0.5) * S})
+          const i = a.i + di * q, j = a.j + dj * q; on.set(key(i, j), {i, j, h: a.h + (b.h - a.h) * q / g, lo: Math.max(a.lo, b.lo), side: a.side && b.side, x: (i + 0.5) * S, z: (j + 0.5) * S})
         }
         break
       }
@@ -116,14 +126,21 @@ export class Sensor {
       if (group.length < 12) continue
       // 旁邊沒什麼同伴的格子多半是雜訊，不拿來決定輪廓
       const firm = group.filter((c) => { let n = 0; for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (keys.has(key(c.i + a, c.j + b))) n++; return n > 3 })
-      const H = firm.length > 5 ? hull(firm) : [], R = H.length > 2 ? rect(H) : null; if (!R) continue
-      const tops = group.filter((c) => c.hit).map((c) => c.h).sort((a, b) => a - b), pick = (f) => tops[Math.floor((tops.length - 1) * f)], mid = pick(0.5), even = pick(0.9) - pick(0.1) < 0.1
-      const shape = area(H) / R.A <= 0.8 ? H : even ? this.grow(R.p, mid, on) : R.p
+      const H = firm.length > 5 ? hull(firm) : [], all = H.length > 2 ? rects(H) : []; let R = all[0]; if (!R) continue
+      const tops = group.filter((c) => c.hit).map((c) => c.h).sort((a, b) => a - b), pick = (f) => tops[Math.floor((tops.length - 1) * f)], mid = pick(0.6), even = tops.filter((h) => Math.abs(h - mid) < 0.07).length > tops.length * 0.7     // 床緣會打到側面，高度偏低，不能要求全部一樣高
+      // 又大又平的（床、桌子）：常有一角沒掃到，選一個最小、又不蓋到空地的長方形補滿
+      let full = area(H) / R.A > 0.8
+      if (even && area(H) > 0.4) {
+        let best = null
+        for (const r of all) { if (best && r.A >= best.cost) break; const e = this.empty(r.p, mid, on), cost = r.A + e * 4; if (!best || cost < best.cost) best = {r, e, cost} }
+        if (best.e < best.r.A * 0.05 && area(H) / best.r.A > 0.55) { R = best.r; full = true }
+      }
+      const shape = !full ? H : even ? this.grow(R.p, mid, on) : R.p
       // 從已知的格子往外擴，高度跟著最近的格子
       for (let q = 0; q < group.length && group.length < 4000; q++) for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const i = group[q].i + di, j = group[q].j + dj, k = key(i, j)
         if (on.has(k) || this.low.get(k) < group[q].h - 0.06 || !inside(shape, (i + 0.5) * S, (j + 0.5) * S)) continue
-        const c = {i, j, h: group[q].h, side: false}; on.set(k, c); seen.add(k); keys.add(k); group.push(c)
+        const c = {i, j, h: group[q].h, lo: group[q].lo, side: false}; on.set(k, c); seen.add(k); keys.add(k); group.push(c)
       }
       // 太細、或裡面有不少地方確認是空的（例如 L 形），就不當成一整塊
       const [a, b, c] = R.p; if (Math.min(Math.hypot(b.x - a.x, b.z - a.z), Math.hypot(c.x - b.x, c.z - b.z)) < 0.08) continue
@@ -136,11 +153,11 @@ export class Sensor {
     }
   }
 
-  // 桌子的範圍裡有幾格是家具
-  overlap(p, r, w, d) {
+  // 桌子的範圍裡有幾格是家具；只算在高度 top 以下打到過的（掛在牆上的衣服比桌子高，不算）
+  overlap(p, r, w, d, top = 9) {
     const c = Math.cos(r), s = Math.sin(r); let n = 0
     for (let u = -w / 2; u <= w / 2; u += S) for (let v = -d / 2; v <= d / 2; v += S) {   // 牆只有一格厚，要每 5 公分檢查一次
-      if (this.built.has(key(at(p.x + u * c + v * s), at(p.z - u * s + v * c)))) n++
+      if (this.built.get(key(at(p.x + u * c + v * s), at(p.z - u * s + v * c)))?.lo < top) n++
     }
     return n
   }
