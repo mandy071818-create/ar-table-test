@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import {hull, area, inside} from './room.js?v=8'
+import {hull, area, inside} from './room.js?v=9'
 
 // 自動感測家具：手機每一格往十幾個方向探測表面，把「哪裡有東西、多高」記在 5 公分的格子裡。
 // 相連的格子再整理成輪廓平直的家具（shapes），交給 mask.js 去遮後面的桌子。
@@ -66,19 +66,19 @@ export class Sensor {
     }
     return n * S * S
   }
-  // 大件家具的邊緣常常沒掃到：每一邊往外推，碰到確認是空的地方、側面或別的東西就停，最多 15 公分
-  grow(p, h, on) {
+  // 大件家具的邊緣常常沒掃到：每一邊往外推，碰到確認是空的地方、側面或別的東西就停，最多 max 公尺
+  grow(p, h, on, max, share) {
     const len = (a, b) => Math.hypot(b.x - a.x, b.z - a.z), W = len(p[0], p[1]), D = len(p[1], p[2]); if (W * D < 0.5) return p
     const u = {x: (p[1].x - p[0].x) / W, z: (p[1].z - p[0].z) / W}, v = {x: (p[2].x - p[1].x) / D, z: (p[2].z - p[1].z) / D}, out = p.map((q) => ({...q}))
     for (const [a, b, n, s] of [[0, 1, v, -1], [1, 2, u, 1], [2, 3, v, 1], [3, 0, u, -1]]) {
       const L = len(p[a], p[b]), m = Math.ceil(L / S); let d = 0
-      for (; d < 0.15; d += 0.025) {
+      for (; d < max - 0.001; d += 0.025) {
         let stop = 0
         for (let i = 0; i <= m; i++) {
           const x = p[a].x + (p[b].x - p[a].x) * i / m + n.x * s * (d + 0.025), z = p[a].z + (p[b].z - p[a].z) * i / m + n.z * s * (d + 0.025), k = key(at(x), at(z)), c = on.get(k)
           if (this.low.get(k) < h - 0.025 || (c && (c.side || Math.abs(c.h - h) > 0.12))) stop++
         }
-        if (stop > m * 0.15) break
+        if (stop > m * share) break
       }
       for (const i of [a, b]) { out[i].x += n.x * s * d; out[i].z += n.z * s * d }
     }
@@ -135,7 +135,7 @@ export class Sensor {
         for (const r of all) { if (best && r.A >= best.cost) break; const e = this.empty(r.p, mid, on), cost = r.A + e * 4; if (!best || cost < best.cost) best = {r, e, cost} }
         if (best.e < best.r.A * 0.05 && area(H) / best.r.A > 0.55) { R = best.r; full = true }
       }
-      const shape = !full ? H : even ? this.grow(R.p, mid, on) : R.p
+      const box = full && even, shape = box ? this.grow(R.p, mid, on, 0.15, 0.15) : full ? R.p : H, seen0 = box ? this.grow(R.p, mid, on, 0.05, 0.05) : shape       // shape 用來判斷放不放得下；seen0 用來遮擋，要更有把握才往外補
       // 從已知的格子往外擴，高度跟著最近的格子
       for (let q = 0; q < group.length && group.length < 4000; q++) for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const i = group[q].i + di, j = group[q].j + dj, k = key(i, j)
@@ -145,7 +145,7 @@ export class Sensor {
       // 太細、或裡面有不少地方確認是空的（例如 L 形），就不當成一整塊
       const [a, b, c] = R.p; if (Math.min(Math.hypot(b.x - a.x, b.z - a.z), Math.hypot(c.x - b.x, c.z - b.z)) < 0.08) continue
       if (keys.size * S * S < area(shape) * 0.85) continue
-      this.shapes.push({poly: shape, keys, height: even ? () => mid : (i, j) => {     // 頂面平的用同一個高度，不平的取附近平均
+      this.shapes.push({poly: seen0, keys, height: even ? () => mid : (i, j) => {     // 頂面平的用同一個高度，不平的取附近平均
         let w = 0, h = 0
         for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) { const c = keys.has(key(i + a, j + b)) && on.get(key(i + a, j + b)); if (c) { const v = 1 / (1 + a * a + b * b); w += v; h += v * c.h } }
         return w ? h / w : mid

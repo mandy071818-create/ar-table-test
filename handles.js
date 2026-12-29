@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import {TABLE} from './furniture.js?v=8'
+import {TABLE} from './furniture.js?v=9'
 
 // 桌面正中間的小控制盤：中間的四向箭頭表示可以拖著移動，外圈往左往右拖可以旋轉。
 // 只占桌面一小塊，不會擋到桌子四周的家具和地板

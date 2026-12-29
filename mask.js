@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import {TABLE} from './furniture.js?v=8'
+import {TABLE} from './furniture.js?v=9'
 
 // 柔邊遮擋：把感測到的家具畫成一張俯視圖（離邊緣多遠、多高），
 // 桌子上的每個點往鏡頭看回去，中間有家具就變透明。邊緣是平順的線，不會出現格子的鋸齒。
@@ -72,7 +72,7 @@ export class Mask {
         void main() {
           vec2 h = vec2(${TABLE.w / 2}, ${TABLE.d / 2}), b = abs(q) - h + 0.2; float d = length(max(b, 0.0)) + min(max(b.x, b.y), 0.0) - 0.2;
           vec2 leg = abs(q) - h + 0.06; float r = length(leg);
-          float a = 0.34 * (1.0 - smoothstep(-0.26, 0.08, d)) + 0.34 * exp(-r * r / 0.0016);
+          float a = 0.13 * (1.0 - smoothstep(-0.30, 0.12, d)) + 0.20 * exp(-r * r / 0.0011);     // 室內光線柔和，影子要淡；桌腳旁稍深一點，桌子才不會像浮著
           if (a < 0.004) discard;
           gl_FragColor = vec4(0.0, 0.0, 0.0, a * seen());
         }`})
@@ -117,6 +117,7 @@ export class Mask {
     for (const [k, c] of built) {
       const i = c.i - i0, j = c.j - j0; if (i < 2 || j < 2 || i > N - 3 || j > N - 3) continue
       const x = (c.i + 0.5) * S, z = (c.j + 0.5) * S
+      if (!c.side && c.lo > 0.8) continue          // 只在半空中打到過（掛著的衣服、電扇頭）：下面可能是空的，不拿來遮
       if (list.some((s) => s.keys.has(k) || (s.sd(x, z) < 0.07 && c.h < s.height(c.i, c.j) + 0.05))) continue
       let near = 0; for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if ((a || b) && built.has(k + a * 4096 + b)) near++
       if (near < 2) continue

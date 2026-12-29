@@ -1,12 +1,12 @@
 import * as THREE from 'three'
-import {TABLE, makeTable, makeA4} from './furniture.js?v=8'
-import {Room} from './room.js?v=8'
-import {Sensor} from './sense.js?v=8'
-import {Handles} from './handles.js?v=8'
-import {Mask} from './mask.js?v=8'
+import {TABLE, makeTable, makeA4} from './furniture.js?v=9'
+import {Room} from './room.js?v=9'
+import {Sensor} from './sense.js?v=9'
+import {Handles} from './handles.js?v=9'
+import {Mask} from './mask.js?v=9'
 
 // ---------- 可調整的設定 ----------
-const VERSION = 8
+const VERSION = 9
 const params = new URLSearchParams(location.search)
 const DEBUG = params.has('debug')                     // 研究者模式：數據列、看感測、A4 對照
 const CHAT_DELAY = Number(params.get('delay') ?? 8)   // 放好桌子後幾秒，對話自動出現
@@ -70,7 +70,7 @@ let xr = null, hitSource = null, viewerSpace = null
 let mode = 'table'            // table 或 a4
 let placing = true            // 物件跟著畫面中央移動，按「放在這裡」才固定
 let probes = [], goodRays = 0, floorAt = 0        // 往不同方向的探測線
-let floorY = null, lowSince = 0, scan = null    // 地板高度；第一步先對著腳邊的地板找出來
+let floorY = null, seekAt = 0, lowSince = 0, scan = null    // 地板高度；第一步先對著腳邊的地板找出來
 let erasing = false, eraseAt = 0, raised = null, stroke = null, addedAt = -1e9   // 「擦掉」模式：圈出會擋住桌子的家具
 let hasHit = false, block = '', tracked = true, chatShown = false, placedAt = 0, runT = 0
 const target = () => (mode === 'a4' ? a4 : furniture)
@@ -85,7 +85,7 @@ const setStatus = () => {
   $('status').textContent = !tracked ? '追蹤不穩，請放慢移動'
     : stuck ? stuck
     : performance.now() < noteTill ? note
-    : floorY === null ? (block === 'high' ? '這裡太高了，請對著腳邊的地板' : '先對著腳邊的地板，慢慢移動手機')
+    : floorY === null ? (performance.now() - seekAt > 7000 ? '還在找地板，請對著有花紋或接縫的地方' : '請把手機朝下，對著地板慢慢移動')
     : placing && block === 'high' ? '這裡有床或家具，請移到空的地板'
     : placing && block === 'hit' ? '這裡放不下，請換個位置'
     : jam && mode === 'table' ? '這裡放不下，請把桌子拖到空的地方'
@@ -94,6 +94,7 @@ const setStatus = () => {
     : mode === 'a4' ? '把真的 A4 紙放進橘框裡比對'
     : !adjusted ? '拖桌子可以移動，拖桌面的圓圈可以旋轉' : '可以繞著桌子走走看，也能再拖動調整'
   $('placeBtn').hidden = !placing; $('placeBtn').disabled = !hasHit
+  $('placeBtn').textContent = floorY === null ? '正在找地板…' : block ? '這裡放不下' : '放在這裡'
   $('tools').hidden = placing; $('erase').hidden = $('draw').hidden = $('cross').hidden = true
   $('a4Btn').classList.toggle('on', mode === 'a4')
   $('a4Btn').textContent = mode === 'a4' ? '回到桌子' : 'A4 對照'
@@ -165,8 +166,9 @@ const travel = (x, z, r) => {
 }
 
 // ---------- 用手指移動和旋轉桌子 ----------
+const lens = () => { const xc = renderer.xr.getCamera(); return xc.cameras?.[0] || xc }     // 真正用來畫畫面的鏡頭
 const project = (p) => {                       // 空間中的點 → 螢幕座標
-  const xc = renderer.xr.getCamera(), c = xc.cameras?.[0] || xc
+  const c = lens()
   v3.copy(p).applyMatrix4(inv.copy(c.matrixWorld).invert()); if (v3.z > -0.05) return null
   v3.applyMatrix4(c.projectionMatrix); return [(v3.x + 1) / 2 * innerWidth, (1 - v3.y) / 2 * innerHeight]
 }
@@ -246,12 +248,13 @@ const locate = (now) => {
   if (!out) outAt = 0; else outAt ||= now
   const on = out && now - outAt > 800
   $('find').hidden = $('bringBtn').hidden = !on; if (!on) return
-  const xc = renderer.xr.getCamera(), c = xc.cameras?.[0] || xc, p = furniture.position
+  const c = lens(), p = furniture.position
   fwd.set(0, 0, -1).transformDirection(c.matrixWorld); if (Math.hypot(fwd.x, fwd.z) < 0.3) fwd.set(0, 1, 0).transformDirection(c.matrixWorld)
   const dx = p.x - eye.x, dz = p.z - eye.z, a = Math.atan2(fwd.x * dz - fwd.z * dx, fwd.x * dx + fwd.z * dz) * 180 / Math.PI   // 右邊是正的
   const tall = eye.y - p.y, side = Math.abs(a) < 45 ? '前面' : Math.abs(a) > 135 ? '後面' : a > 0 ? '右邊' : '左邊'
   $('findArrow').style.transform = `rotate(${Math.round(a)}deg)`
-  $('findText').textContent = tall < 0.05 || tall > 2.4 ? '桌子留在另一層樓' : `桌子在${side}，約 ${Math.hypot(dx, dz).toFixed(1)} 公尺`
+  $('findArrow').hidden = tall < 0.05 || tall > 2.4
+  $('findText').textContent = $('findArrow').hidden ? '桌子還在剛才的房間' : `桌子在${side}，約 ${Math.hypot(dx, dz).toFixed(1)} 公尺`
 }
 $('a4Btn').onclick = () => {
   mode = mode === 'a4' ? 'table' : 'a4'; log('mode', {mode})
@@ -282,7 +285,7 @@ const setErase = (on) => {
 }
 const inv = new THREE.Matrix4(), v3 = new THREE.Vector3()
 const rayAt = (cx, cy) => {                    // 螢幕上的點 → 從鏡頭射出去的線
-  const xc = renderer.xr.getCamera(), c = xc.cameras?.[0] || xc
+  const c = lens()
   inv.copy(c.projectionMatrix).invert()
   v3.set(cx / innerWidth * 2 - 1, 1 - cy / innerHeight * 2, 0.5).applyMatrix4(inv).applyMatrix4(c.matrixWorld)
   const o = new THREE.Vector3().setFromMatrixPosition(c.matrixWorld)
@@ -317,15 +320,18 @@ $('highBtn').onclick = () => room.raise(0.05)
 
 // ---------- 每格更新 ----------
 const eye = new THREE.Vector3(), m4 = new THREE.Matrix4(), pos = new THREE.Vector3(), up = new THREE.Vector3()
-let frames = 0, fpsT = 0, lastLog = 0
+let frames = 0, fpsT = 0, lastLog = 0, gap = 0      // gap：手機回報的位置和畫面鏡頭最多差多少（研究者模式看）
 const onFrame = (now, frame) => {
   if (frame && xr) {
     const space = renderer.xr.getReferenceSpace(), pose = space && frame.getViewerPose(space)
     const ok = !!pose
     if (ok !== tracked) { tracked = ok; log('tracking', {ok}); setStatus() }
-    if (pose) { const e = pose.transform.position; eye.set(e.x, e.y, e.z); look.set(0, 0, -1).transformDirection(m4.fromArray(pose.transform.matrix)) }
+    if (pose) {                                  // 手機位置一律用畫面實際的鏡頭。從 iPhone 截圖推測 pose.transform 有時和畫面對不起來，桌子因此被誤切、誤判樓層
+      const c = lens(), e = pose.transform.position; c.matrixWorld.copy(c.matrix); eye.setFromMatrixPosition(c.matrixWorld); look.set(0, 0, -1).transformDirection(c.matrixWorld)
+      gap = Math.max(gap, Math.hypot(e.x - eye.x, e.y - eye.y, e.z - eye.z))
+    }
     if (pose) room.update(frame, space, floorY)
-    if (hitSource && pose) { aim(frame, space, now); if (floorY !== null) sense(frame, space, pose, now) }
+    if (hitSource && pose) { aim(frame, space, now); if (floorY !== null) sense(frame, space, now) }
     if (drag) dragTable(now)
     if (!placing && furniture.visible) furniture.position.lerp(goal, 0.45)
     furniture.updateMatrixWorld(); room.keepOut(furniture, TABLE.w + 0.04, TABLE.d + 0.04); judge(now); const bad = jam || (placing && !!block); mask.update(sensor, furniture, eye, floorY, bad); paint(placing || jam, bad || !!stuck)
@@ -338,8 +344,8 @@ const onFrame = (now, frame) => {
 }
 // 每條探測線打到的表面都記下來
 const local = new THREE.Vector3()
-const sense = (frame, space, pose, now) => {
-  m4.fromArray(pose.transform.matrix).invert(); let good = 0
+const sense = (frame, space, now) => {
+  m4.copy(lens().matrixWorld).invert(); let good = 0
   for (const s of [{src: hitSource, dir: null}, ...probes]) {
     let p; try { p = frame.getHitTestResults(s.src)[0]?.getPose(space) } catch { continue }
     if (!p) continue
@@ -378,11 +384,11 @@ const aim = (frame, space, now) => {
     if (had !== (topY(now) !== null)) setStatus()
     return
   }
-  if (floorY === null) {                       // 第一步：同一個高度持續 0.7 秒，而且比手機低 90 公分以上
-    block = y !== null && eye.y - y < 0.9 ? 'high' : ''
-    if (y === null || block) scan = null
+  if (floorY === null) {                       // 第一步：同一個高度持續 0.7 秒就當成地板；離手機不到 90 公分的可能是床或桌子，多看 2 秒，還是一樣就接受，不要卡住
+    seekAt ||= now
+    if (y === null || eye.y - y < 0.3) scan = null
     else if (!scan || Math.abs(y - scan.y) > 0.05) scan = {y, t: now}
-    else if (now - scan.t > 700) { floorY = y; floorAt = now; log('floor', {drop: +(eye.y - y).toFixed(3)}) }
+    else if (now - scan.t > (eye.y - y < 0.9 ? 2700 : 700)) { floorY = y; floorAt = now; seekAt = 0; log('floor', {drop: +(eye.y - y).toFixed(3)}) }
   } else if (!(y !== null && y < floorY - 0.08 && eye.y - y < 2.3)) lowSince = 0
   else if (!lowSince) lowSince = now
   else if (now - lowSince > 500) {             // 持續看到更低的面，表示剛才把床或桌子認成地板
@@ -397,7 +403,7 @@ const aim = (frame, space, now) => {
   else if (!oddAt) oddAt = now
   else if (now - oddAt > 1000) {
     const back = eye.y - furniture.position.y; oddAt = 0; log('floor_odd', {tall: +tall.toFixed(2), placing})
-    if (placing) { floorY = scan = null; room.reset(); sensor.reset(); target().visible = hasHit = false; block = '' }
+    if (placing) { floorY = scan = null; seekAt = 0; room.reset(); sensor.reset(); target().visible = hasHit = false; block = '' }
     else if (back > 0.05 && back < 2.4) { floorY = furniture.position.y; sensor.reset() }     // 走回原本的樓層
   }
   if (floorY !== null && placing) {
@@ -426,7 +432,7 @@ const stats = (now) => {
   setStatus()
   const fps = Math.round(frames * 1000 / (now - fpsT)); frames = 0; fpsT = now
   const s = Math.floor((performance.now() - runT) / 1000), h = target().visible ? eye.y - target().position.y : null
-  if (DEBUG) $('diag').textContent = `第 ${VERSION} 版｜${fps} FPS｜離地 ${h === null ? '—' : Math.round(h * 100) + ' 公分'}｜${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}｜探測 ${1 + Math.round(goodRays)} 線 ${sensor.tint.count} 格`
+  if (DEBUG) $('diag').textContent = `第 ${VERSION} 版｜${fps} FPS｜離地 ${h === null ? '—' : Math.round(h * 100) + ' 公分'}｜${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}｜探測 ${1 + Math.round(goodRays)} 線 ${sensor.tint.count} 格｜位置差 ${Math.round(gap * 100)} 公分`
   if (now - lastLog > 10000) { lastLog = now; log('perf', {fps, ...room.seen, rays: 1 + Math.round(goodRays), cells: sensor.tint.count, camHeight: h === null ? null : +h.toFixed(3), placing}) }
 }
 
@@ -448,7 +454,7 @@ const start = async () => {
     hitSource = await xr.requestHitTestSource({space: viewerSpace}); probes = []; goodRays = 0
     makeProbes().catch((e) => log('error', {msg: 'probes: ' + e.message}))
     document.documentElement.classList.add('xr'); $('start').hidden = true
-    runT = performance.now(); mode = 'table'; placedAt = 0; adjusted = false; noteTill = oddAt = 0; slack = LOOSE; erasing = false; floorY = scan = null; room.reset(); sensor.reset(); sensor.show(false); startPlacing()
+    runT = performance.now(); seekAt = gap = 0; mode = 'table'; placedAt = 0; adjusted = false; noteTill = oddAt = 0; slack = LOOSE; erasing = false; floorY = scan = null; room.reset(); sensor.reset(); sensor.show(false); startPlacing()
     log('ar_started', {overlay: xr.domOverlayState?.type || null, blend: xr.environmentBlendMode || null})
   } catch (e) {
     log('error', {msg: 'start: ' + (e?.message || e)})
