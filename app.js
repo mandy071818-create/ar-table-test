@@ -1,13 +1,13 @@
 import * as THREE from 'three'
-import {TABLE, makeTable, makeA4} from './furniture.js?v=14'
-import {Room} from './room.js?v=14'
-import {Sensor} from './sense.js?v=14'
-import {Handles} from './handles.js?v=14'
-import {Mask} from './mask.js?v=14'
-import {Viewer} from './viewer.js?v=14'
+import {TABLE, makeTable, makeA4} from './furniture.js?v=15'
+import {Room} from './room.js?v=15'
+import {Sensor} from './sense.js?v=15'
+import {Handles} from './handles.js?v=15'
+import {Mask} from './mask.js?v=15'
+import {Viewer} from './viewer.js?v=15'
 
 // ---------- 可調整的設定 ----------
-const VERSION = 14
+const VERSION = 15
 const params = new URLSearchParams(location.search)
 const FLAT = params.get('view') === '3d'               // 三維版：?view=3d；沒加就是 AR 版。暫時的參數，A–D 對應哪一組還沒決定
 const DEBUG = params.has('debug')                     // 研究者模式：數據列、看感測、A4 對照
@@ -97,7 +97,7 @@ const setStatus = () => {
     : placing && performance.now() - floorAt < 5000 ? '慢慢掃過四周，讓手機認識家具'
     : placing ? (mode === 'a4' ? '把橘框移到想放的位置' : '手機對著想放的地方，也可以用手指拖桌子')
     : mode === 'a4' ? '把真的 A4 紙放進橘框裡比對'
-    : FLAT ? (!adjusted ? '單指拖曳可以旋轉，兩指可以放大縮小' : '可以從各個角度看，也能放大縮小')
+    : FLAT ? (!adjusted ? '單指拖曳可以旋轉，兩指放大想看的地方' : '放大後，兩指一起拖可以移動畫面')
     : !adjusted ? '拖桌子可以移動，拖桌面的圓圈可以旋轉' : '可以繞著桌子走走看，也能再拖動調整'
   $('placeBtn').hidden = !placing; $('placeBtn').disabled = !hasHit
   $('placeBtn').textContent = floorY === null ? '正在找地板…' : block ? '這裡放不下' : '放在這裡'
@@ -455,9 +455,9 @@ const stats = (now) => {
 
 // ---------- 開始與結束 ----------
 const fresh = () => { runT = performance.now(); placedAt = chatStay = 0; chatShown = adjusted = false }      // 每次開始都重新計時
-// 三維版：桌子直接出現在畫面中間，從這時候開始算 30 秒
-const viewer = new Viewer(camera, $('touch'), $('intro'), (kind) => {
-  adjusted = true; log('view', {kind, deg: Math.round(viewer.want.yaw * 180 / Math.PI), tilt: Math.round(viewer.want.tilt * 180 / Math.PI), zoom: +viewer.want.zoom.toFixed(2)}); setStatus()
+// 三維版：桌子直接出現在畫面中間，從這時候開始算對話的秒數
+const viewer = new Viewer(camera, table, $('touch'), $('intro'), (kind) => {
+  adjusted = true; log('view', {kind, deg: Math.round(viewer.want.yaw * 180 / Math.PI), tilt: Math.round(viewer.want.tilt * 180 / Math.PI), dist: +viewer.want.dist.toFixed(2), at: viewer.want.at.toArray().map((v) => +v.toFixed(2))}); setStatus()
 })
 const start3d = () => {
   fresh(); placing = false; floorY = 0; furniture.visible = true; placedAt = Date.now()

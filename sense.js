@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import {hull, area, inside} from './room.js?v=14'
+import {hull, area, inside} from './room.js?v=15'
 
 // 自動感測家具：手機每一格往十幾個方向探測表面，把「哪裡有東西、多高」記在 5 公分的格子裡。
 // 相連的格子再整理成輪廓平直的家具（shapes），交給 mask.js 去遮後面的桌子。
