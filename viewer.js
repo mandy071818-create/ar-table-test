@@ -1,4 +1,4 @@
-import {TABLE} from './furniture.js?v=13'
+import {TABLE} from './furniture.js?v=14'
 
 // 三維版的看法：桌子固定在中間，手指改變的是「從哪裡看」。
 // 轉動等於 AR 裡繞著桌子走，放大等於走近；桌子、光線和影子都和 AR 版是同一份
